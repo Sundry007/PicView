@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PicView",
+  "version": "1.0.0",
+  "identifier": "com.picview.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "PicView",
+        "width": 1240,
+        "height": 820,
+        "minWidth": 780,
+        "minHeight": 540,
+        "center": true,
+        "decorations": false,
+        "shadow": true,
+        "resizable": true,
+        "visible": true,
+        "dragDropEnabled": true,
+        "backgroundColor": "#0d0e12",
+        "additionalBrowserArgs": "--disable-extensions --disable-background-networking --disable-sync --disable-component-update --renderer-process-limit=1 --js-flags=--max-old-space-size=128"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost picview: http://picview.localhost https://picview.localhost blob: data:; connect-src 'self' ipc: http://ipc.localhost picview: http://picview.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ]
+  }
+}

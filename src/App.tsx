@@ -1,0 +1,1003 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import type {
+  AiEngineStatus,
+  AspectRatioPreset,
+  CropRect,
+  ExportFormat,
+  FastEnhanceParams,
+  FileAssocStatus,
+  FolderItem,
+  ImageDocument,
+  ImageExifInfo,
+  PanelTab,
+  ResizeAlgorithm,
+  ThemeMode,
+  WheelBehavior,
+} from "./types";
+import { api, formatBytes } from "./api/tauri";
+import { TitleBar } from "./components/TitleBar";
+import { WelcomeDropzone } from "./components/WelcomeDropzone";
+import { ImageCanvas } from "./components/ImageCanvas";
+import { FloatingDock } from "./components/FloatingDock";
+import { Filmstrip } from "./components/Filmstrip";
+import { InfoPanel } from "./components/InfoPanel";
+import { CropRotatePanel } from "./components/CropRotatePanel";
+import { ResizePanel } from "./components/ResizePanel";
+import { EnhancePanel } from "./components/EnhancePanel";
+import { ExportPanel } from "./components/ExportPanel";
+import { DefaultAppModal } from "./components/DefaultAppModal";
+import { WheelModeModal } from "./components/WheelModeModal";
+
+const WHEEL_MODE_STORAGE_KEY = "picview.wheelMode";
+
+function loadSavedWheelBehavior(): WheelBehavior | null {
+  try {
+    const val = window.localStorage.getItem(WHEEL_MODE_STORAGE_KEY);
+    if (val === "zoom" || val === "navigate") return val;
+  } catch {
+    // 忽略存储不可用情况
+  }
+  return null;
+}
+
+const IMAGE_FILTER_EXTS = [
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "avif",
+  "gif",
+  "bmp",
+  "ico",
+  "tif",
+  "tiff",
+  "tga",
+  "qoi",
+  "hdr",
+  "exr",
+  "svg",
+  "psd",
+  "pnm",
+  "ppm",
+  "pgm",
+  "pbm",
+];
+
+function formatToExt(format: ExportFormat): string {
+  return format === "jpeg" ? "jpg" : format;
+}
+
+function fitCropToAspect(
+  docW: number,
+  docH: number,
+  preset: AspectRatioPreset
+): CropRect {
+  if (preset === "free" || preset === "original") {
+    return { x: 0, y: 0, width: docW, height: docH };
+  }
+  const map: Record<string, number> = {
+    "1:1": 1,
+    "16:9": 16 / 9,
+    "9:16": 9 / 16,
+    "4:3": 4 / 3,
+    "3:4": 3 / 4,
+    "3:2": 3 / 2,
+    "2:3": 2 / 3,
+    "21:9": 21 / 9,
+  };
+  const ratio = map[preset] ?? docW / Math.max(1, docH);
+  let w = docW;
+  let h = Math.round(w / ratio);
+  if (h > docH) {
+    h = docH;
+    w = Math.round(h * ratio);
+  }
+  return {
+    x: Math.round((docW - w) / 2),
+    y: Math.round((docH - h) / 2),
+    width: Math.max(16, w),
+    height: Math.max(16, h),
+  };
+}
+
+export default function App() {
+  const [theme, setTheme] = useState<ThemeMode>("dark");
+  const [doc, setDoc] = useState<ImageDocument | null>(null);
+  const [items, setItems] = useState<FolderItem[]>([]);
+  const [currentIndex, setCurrentIndex] = useState<number>(-1);
+
+  // 视口变换状态
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const stageContainerRef = useRef<HTMLDivElement>(null);
+
+  // 界面面板与交互状态
+  const [activeTab, setActiveTab] = useState<PanelTab>("none");
+  const [showFilmstrip, setShowFilmstrip] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [busyMessage, setBusyMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; tone: "info" | "success" | "error" } | null>(null);
+
+  // 裁剪 & 旋转实时状态
+  const [cropRect, setCropRect] = useState<CropRect>({ x: 0, y: 0, width: 100, height: 100 });
+  const [cropAspect, setCropAspect] = useState<AspectRatioPreset>("free");
+  const [previewRotateAngle, setPreviewRotateAngle] = useState(0);
+
+  // 信息面板 & AI & 默认应用状态
+  const [exifInfo, setExifInfo] = useState<ImageExifInfo | null>(null);
+  const [exifLoading, setExifLoading] = useState(false);
+  const [aiStatus, setAiStatus] = useState<AiEngineStatus | null>(null);
+  const [compareTag, setCompareTag] = useState(0);
+  const [defaultAppOpen, setDefaultAppOpen] = useState(false);
+  const [defaultAppStatus, setDefaultAppStatus] = useState<FileAssocStatus | null>(null);
+  const [defaultAppBusy, setDefaultAppBusy] = useState(false);
+
+  // 鼠标滚轮行为偏好（首次未设置时为 null，首次滚轮触发询问弹窗）
+  const [wheelBehavior, setWheelBehavior] = useState<WheelBehavior | null>(loadSavedWheelBehavior);
+  const [wheelModalOpen, setWheelModalOpen] = useState(false);
+  const [wheelModalFirstTime, setWheelModalFirstTime] = useState(false);
+
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((text: string, tone: "info" | "success" | "error" = "info") => {
+    setToast({ text, tone });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  // 应用亮暗主题到 html 根节点
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === "light") {
+      root.classList.add("light");
+      root.classList.remove("dark");
+    } else {
+      root.classList.add("dark");
+      root.classList.remove("light");
+    }
+  }, [theme]);
+
+  // 计算适应窗口的最佳缩放比例（小图最高 100%，大图留出优雅呼吸边距）
+  const fitImageToViewport = useCallback((imgW: number, imgH: number) => {
+    const el = stageContainerRef.current;
+    const availW = Math.max(320, (el?.clientWidth ?? window.innerWidth) - 56);
+    const availH = Math.max(240, (el?.clientHeight ?? window.innerHeight - 120) - 96);
+    const scaleX = availW / Math.max(1, imgW);
+    const scaleY = availH / Math.max(1, imgH);
+    const fit = Math.min(1, scaleX, scaleY);
+    setZoom(Math.max(0.05, fit));
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  // 每次文档尺寸变更时同步初始化裁剪框
+  const syncDocument = useCallback(
+    (nextDoc: ImageDocument, refit = false) => {
+      setDoc(nextDoc);
+      setPreviewRotateAngle(0);
+      setCropAspect("free");
+      setCropRect({ x: 0, y: 0, width: nextDoc.width, height: nextDoc.height });
+      if (refit) {
+        requestAnimationFrame(() => fitImageToViewport(nextDoc.width, nextDoc.height));
+      }
+    },
+    [fitImageToViewport]
+  );
+
+  // 打开文件或目录
+  const openLocalPath = useCallback(
+    async (path: string) => {
+      try {
+        setBusyMessage("正在加载图像…");
+        const res = await api.openPath(path);
+        setItems(res.items);
+        setCurrentIndex(res.currentIndex);
+        setExifInfo(null);
+        syncDocument(res.document, true);
+      } catch (err) {
+        showToast(`无法打开图片：${String(err)}`, "error");
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [syncDocument, showToast]
+  );
+
+  // 切换目录中的下一张/指定索引图片
+  const selectByIndex = useCallback(
+    async (idx: number) => {
+      if (idx < 0 || idx >= items.length || idx === currentIndex) return;
+      try {
+        const nextDoc = await api.switchToIndex(idx);
+        setCurrentIndex(idx);
+        setExifInfo(null);
+        syncDocument(nextDoc, true);
+      } catch (err) {
+        showToast(`切换图片失败：${String(err)}`, "error");
+      }
+    },
+    [items.length, currentIndex, syncDocument, showToast]
+  );
+
+  // 启动时检测命令行传入的图片参数 + 预检 AI 引擎状态
+  useEffect(() => {
+    api
+      .getStartupPath()
+      .then((p) => {
+        if (p) openLocalPath(p);
+      })
+      .catch(() => {});
+
+    api
+      .getAiStatus()
+      .then(setAiStatus)
+      .catch(() => {});
+
+    api
+      .getDefaultAppStatus()
+      .then(setDefaultAppStatus)
+      .catch(() => {});
+  }, [openLocalPath]);
+
+  // 监听操作系统原生文件/文件夹拖放事件
+  useEffect(() => {
+    const unlistenPromise = getCurrentWindow().onDragDropEvent((event) => {
+      if (event.payload.type === "enter" || event.payload.type === "over") {
+        setIsDraggingFile(true);
+      } else if (event.payload.type === "leave") {
+        setIsDraggingFile(false);
+      } else if (event.payload.type === "drop") {
+        setIsDraggingFile(false);
+        const paths = event.payload.paths;
+        if (paths && paths.length > 0) {
+          openLocalPath(paths[0]);
+        }
+      }
+    });
+    return () => {
+      unlistenPromise.then((fn) => fn()).catch(() => {});
+    };
+  }, [openLocalPath]);
+
+  // 展开信息面板时按需加载 EXIF 与直方图（默认浏览不额外计算，保持低开销）
+  useEffect(() => {
+    if (activeTab !== "info" || !doc) return;
+    let cancelled = false;
+    setExifLoading(true);
+    api
+      .getImageInfo()
+      .then((info) => {
+        if (!cancelled) setExifInfo(info);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setExifLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, doc?.path, doc?.revision]);
+
+  // 打开系统文件选择器
+  const handleOpenFileDialog = useCallback(async () => {
+    const selected = await openDialog({
+      multiple: false,
+      title: "选择要查看的图片",
+      filters: [{ name: "支持的图片格式", extensions: IMAGE_FILTER_EXTS }],
+    });
+    if (typeof selected === "string") {
+      openLocalPath(selected);
+    }
+  }, [openLocalPath]);
+
+  // 打开系统文件夹选择器
+  const handleOpenFolderDialog = useCallback(async () => {
+    const selected = await openDialog({
+      directory: true,
+      multiple: false,
+      title: "选择图片文件夹",
+    });
+    if (typeof selected === "string") {
+      openLocalPath(selected);
+    }
+  }, [openLocalPath]);
+
+  // 缩放辅助
+  const stepZoom = useCallback((factor: number) => {
+    setZoom((z) => Math.min(32, Math.max(0.05, z * factor)));
+  }, []);
+
+  const toggleActualOrFit = useCallback(() => {
+    if (!doc) return;
+    if (Math.abs(zoom - 1) < 0.04) {
+      fitImageToViewport(doc.width, doc.height);
+    } else {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+    }
+  }, [doc, zoom, fitImageToViewport]);
+
+  // 全屏切换
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      const win = getCurrentWindow();
+      const next = !(await win.isFullscreen());
+      await win.setFullscreen(next);
+      setIsFullscreen(next);
+    } catch {
+      // 忽略异常
+    }
+  }, []);
+
+  // ===== 编辑动作统一执行器 =====
+  const runEditAction = useCallback(
+    async (
+      label: string,
+      action: () => Promise<ImageDocument>,
+      refit = false,
+      successMsg?: string
+    ) => {
+      try {
+        setBusyMessage(label);
+        const updated = await action();
+        syncDocument(updated, refit);
+        if (successMsg) showToast(successMsg, "success");
+      } catch (err) {
+        showToast(`操作失败：${String(err)}`, "error");
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [syncDocument, showToast]
+  );
+
+  const handleRotate90 = useCallback(
+    (clockwise: boolean) =>
+      runEditAction("正在旋转…", () => api.rotate90(clockwise), true),
+    [runEditAction]
+  );
+
+  const handleFlip = useCallback(
+    (horizontal: boolean) =>
+      runEditAction("正在翻转…", () => api.flipImage(horizontal), false),
+    [runEditAction]
+  );
+
+  const handleApplyFreeRotate = useCallback(
+    (angle: number, autoCrop: boolean) =>
+      runEditAction(
+        "正在执行高精度双三次旋转…",
+        () => api.rotateFree(angle, autoCrop),
+        true,
+        `已完成 ${angle.toFixed(1)}° 角度校准`
+      ),
+    [runEditAction]
+  );
+
+  const handleApplyCrop = useCallback(
+    () =>
+      runEditAction(
+        "正在裁剪图像…",
+        () => api.cropImage(cropRect),
+        true,
+        `已裁剪至 ${Math.round(cropRect.width)} × ${Math.round(cropRect.height)}`
+      ),
+    [runEditAction, cropRect]
+  );
+
+  const handleApplyResize = useCallback(
+    (w: number, h: number, algorithm: ResizeAlgorithm) =>
+      runEditAction(
+        "正在执行 SIMD 高质量缩放…",
+        () => api.resizeImage(w, h, algorithm),
+        true,
+        `尺寸已调整为 ${w} × ${h}`
+      ),
+    [runEditAction]
+  );
+
+  const handleRunFastEnhance = useCallback(
+    async (params: FastEnhanceParams) => {
+      try {
+        setBusyMessage(`正在进行 ${params.scale}x 极速清晰化重建…`);
+        const updated = await api.previewFastEnhance(params);
+        setDoc(updated);
+        setCompareTag((t) => t + 1);
+        showToast("极速高清预览已就绪，拖动中线滑杆对比效果", "success");
+      } catch (err) {
+        showToast(`清晰化失败：${String(err)}`, "error");
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [showToast]
+  );
+
+  const handleRunAiUpscale = useCallback(
+    async (modelId: string, scale: 2 | 4) => {
+      try {
+        setBusyMessage(`正在调用本地 GPU 运行 ${scale}x Real-ESRGAN AI 超分…`);
+        const updated = await api.previewAiUpscale(modelId, scale);
+        setDoc(updated);
+        setCompareTag((t) => t + 1);
+        showToast("AI 超分完成！左右拖动中线细看细节变化", "success");
+      } catch (err) {
+        showToast(`AI 超分失败：${String(err)}`, "error");
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [showToast]
+  );
+
+  const handleDownloadAiEngine = useCallback(async () => {
+    try {
+      setBusyMessage("正在下载并解压 Real-ESRGAN Vulkan GPU 引擎（约 43MB）…");
+      const st = await api.downloadAiEngine();
+      setAiStatus(st);
+      showToast("AI 超分引擎配置完成，已就绪！", "success");
+    } catch (err) {
+      showToast(`下载配置失败：${String(err)}`, "error");
+    } finally {
+      setBusyMessage(null);
+    }
+  }, [showToast]);
+
+  const handleApplyCompare = useCallback(
+    () =>
+      runEditAction(
+        "正在应用高清结果…",
+        () => api.applyComparePreview(),
+        true,
+        "已应用高清结果，可点击导出保存"
+      ),
+    [runEditAction]
+  );
+
+  const handleDiscardCompare = useCallback(async () => {
+    try {
+      const updated = await api.discardComparePreview();
+      setDoc(updated);
+    } catch {
+      // 忽略
+    }
+  }, []);
+
+  const handleUndo = useCallback(
+    () => runEditAction("正在撤销…", () => api.undoEdit(), true),
+    [runEditAction]
+  );
+
+  const handleRedo = useCallback(
+    () => runEditAction("正在重做…", () => api.redoEdit(), true),
+    [runEditAction]
+  );
+
+  const handleResetOriginal = useCallback(
+    () =>
+      runEditAction(
+        "正在恢复原图…",
+        () => api.resetToOriginal(),
+        true,
+        "已恢复至原始图像"
+      ),
+    [runEditAction]
+  );
+
+  // ===== 导出保存系列 =====
+  const handleExportSaveAs = useCallback(
+    async (format: ExportFormat, quality: number) => {
+      if (!doc) return;
+      const ext = formatToExt(format);
+      const stem = doc.fileName.replace(/\.[^.]+$/, "");
+      const defaultPath = `${doc.dirPath}\\${stem}_edited.${ext}`;
+      const chosen = await saveDialog({
+        title: "导出保存图片",
+        defaultPath,
+        filters: [{ name: `${format.toUpperCase()} 图像`, extensions: [ext] }],
+      });
+      if (!chosen) return;
+      try {
+        setBusyMessage(`正在编码并导出 ${format.toUpperCase()}…`);
+        const res = await api.exportImage(chosen, format, quality);
+        showToast(`已导出 (${formatBytes(res.savedBytes)})：${res.savedPath}`, "success");
+      } catch (err) {
+        showToast(`导出失败：${String(err)}`, "error");
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [doc, showToast]
+  );
+
+  const handleExportQuickCopy = useCallback(
+    async (format: ExportFormat, quality: number) => {
+      if (!doc) return;
+      const ext = formatToExt(format);
+      const stem = doc.fileName.replace(/\.[^.]+$/, "");
+      const ts = new Date();
+      const stamp = `${String(ts.getHours()).padStart(2, "0")}${String(ts.getMinutes()).padStart(2, "0")}${String(ts.getSeconds()).padStart(2, "0")}`;
+      const targetPath = `${doc.dirPath}\\${stem}_picview_${stamp}.${ext}`;
+      try {
+        setBusyMessage(`正在快速导出 ${format.toUpperCase()} 副本…`);
+        const res = await api.exportImage(targetPath, format, quality);
+        showToast(`副本已保存 (${formatBytes(res.savedBytes)})`, "success");
+      } catch (err) {
+        showToast(`导出失败：${String(err)}`, "error");
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [doc, showToast]
+  );
+
+  const handleOverwriteOriginal = useCallback(
+    async (format: ExportFormat, quality: number) => {
+      if (!doc) return;
+      try {
+        setBusyMessage("正在覆盖保存原文件…");
+        const res = await api.exportImage(doc.path, format, quality);
+        showToast(`已覆盖保存 (${formatBytes(res.savedBytes)})`, "success");
+        // 重新加载元数据以刷新文件体积与脏标记
+        const refreshed = await api.openPath(doc.path);
+        setItems(refreshed.items);
+        setCurrentIndex(refreshed.currentIndex);
+        syncDocument(refreshed.document, false);
+      } catch (err) {
+        showToast(`保存失败：${String(err)}`, "error");
+      } finally {
+        setBusyMessage(null);
+      }
+    },
+    [doc, showToast, syncDocument]
+  );
+
+  // ===== 全局键盘快捷键 =====
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable);
+
+      if (e.key === "Escape") {
+        if (wheelModalOpen) {
+          setWheelModalOpen(false);
+          return;
+        }
+        if (defaultAppOpen) {
+          setDefaultAppOpen(false);
+          return;
+        }
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        handleOpenFileDialog();
+        return;
+      }
+
+      if (!doc) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        setActiveTab("export");
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        if (isInput) return;
+        e.preventDefault();
+        if (e.shiftKey) {
+          if (doc.canRedo) handleRedo();
+        } else {
+          if (doc.canUndo) handleUndo();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        if (isInput) return;
+        e.preventDefault();
+        if (doc.canRedo) handleRedo();
+        return;
+      }
+
+      if (isInput) return;
+
+      switch (e.key) {
+        case "ArrowLeft":
+        case "PageUp":
+          e.preventDefault();
+          if (currentIndex > 0) selectByIndex(currentIndex - 1);
+          break;
+        case "ArrowRight":
+        case "PageDown":
+          e.preventDefault();
+          if (currentIndex < items.length - 1) selectByIndex(currentIndex + 1);
+          break;
+        case "+":
+        case "=":
+          e.preventDefault();
+          stepZoom(1.2);
+          break;
+        case "-":
+          e.preventDefault();
+          stepZoom(1 / 1.2);
+          break;
+        case "0":
+          e.preventDefault();
+          fitImageToViewport(doc.width, doc.height);
+          break;
+        case "1":
+          e.preventDefault();
+          setZoom(1);
+          setPan({ x: 0, y: 0 });
+          break;
+        case "l":
+        case "L":
+          handleRotate90(false);
+          break;
+        case "r":
+        case "R":
+          handleRotate90(true);
+          break;
+        case "h":
+        case "H":
+          handleFlip(true);
+          break;
+        case "v":
+        case "V":
+          handleFlip(false);
+          break;
+        case "c":
+        case "C":
+          setActiveTab((t) => (t === "crop" ? "none" : "crop"));
+          break;
+        case "u":
+        case "U":
+          setActiveTab((t) => (t === "enhance" ? "none" : "enhance"));
+          break;
+        case "i":
+        case "I":
+          setActiveTab((t) => (t === "info" ? "none" : "info"));
+          break;
+        case "t":
+        case "T":
+          setShowFilmstrip((v) => !v);
+          break;
+        case "F11":
+          e.preventDefault();
+          toggleFullscreen();
+          break;
+        case "Escape":
+          if (wheelModalOpen) {
+            setWheelModalOpen(false);
+          } else if (defaultAppOpen) {
+            setDefaultAppOpen(false);
+          } else if (doc.hasComparePreview) {
+            handleDiscardCompare();
+          } else if (activeTab !== "none") {
+            setActiveTab("none");
+            setPreviewRotateAngle(0);
+          } else if (isFullscreen) {
+            toggleFullscreen();
+          }
+          break;
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    doc,
+    currentIndex,
+    items.length,
+    activeTab,
+    isFullscreen,
+    wheelModalOpen,
+    defaultAppOpen,
+    handleOpenFileDialog,
+    selectByIndex,
+    stepZoom,
+    fitImageToViewport,
+    handleRotate90,
+    handleFlip,
+    handleUndo,
+    handleRedo,
+    handleDiscardCompare,
+    toggleFullscreen,
+  ]);
+
+  const handleOpenDefaultAppModal = useCallback(async () => {
+    setDefaultAppOpen(true);
+    try {
+      const st = await api.getDefaultAppStatus();
+      setDefaultAppStatus(st);
+    } catch {
+      // 忽略异常
+    }
+  }, []);
+
+  const handleRegisterDefaultApp = useCallback(
+    async (openSettings: boolean) => {
+      try {
+        setDefaultAppBusy(true);
+        const st = await api.registerDefaultApp(openSettings);
+        setDefaultAppStatus(st);
+        showToast(
+          openSettings
+            ? "已注册 18 种图片格式并打开 Windows 默认应用设置"
+            : "已刷新 Windows 右键「打开方式」与默认应用关联",
+          "success"
+        );
+      } catch (err) {
+        showToast(`注册关联失败：${String(err)}`, "error");
+      } finally {
+        setDefaultAppBusy(false);
+      }
+    },
+    [showToast]
+  );
+
+  const handleUnregisterDefaultApp = useCallback(async () => {
+    try {
+      setDefaultAppBusy(true);
+      const st = await api.unregisterDefaultApp();
+      setDefaultAppStatus(st);
+      showToast("已清除本机图片格式关联", "info");
+    } catch (err) {
+      showToast(`清除关联失败：${String(err)}`, "error");
+    } finally {
+      setDefaultAppBusy(false);
+    }
+  }, [showToast]);
+
+  const handleFirstWheel = useCallback(() => {
+    setWheelModalFirstTime(true);
+    setWheelModalOpen(true);
+  }, []);
+
+  const handleOpenWheelSettings = useCallback(() => {
+    setWheelModalFirstTime(wheelBehavior === null);
+    setWheelModalOpen(true);
+  }, [wheelBehavior]);
+
+  const handleSelectWheelBehavior = useCallback(
+    (mode: WheelBehavior) => {
+      setWheelBehavior(mode);
+      setWheelModalOpen(false);
+      setWheelModalFirstTime(false);
+      try {
+        window.localStorage.setItem(WHEEL_MODE_STORAGE_KEY, mode);
+      } catch {
+        // 忽略存储异常
+      }
+      showToast(
+        mode === "zoom"
+          ? "已设为：滚轮放大缩小（按住 Shift + 滚轮可快速切图）"
+          : "已设为：滚轮切换上下张（按住 Ctrl + 滚轮可随时缩放）",
+        "success"
+      );
+    },
+    [showToast]
+  );
+
+  const handleSelectCropAspect = (preset: AspectRatioPreset) => {
+    setCropAspect(preset);
+    if (doc) {
+      setCropRect(fitCropToAspect(doc.width, doc.height, preset));
+    }
+  };
+
+  return (
+    <div
+      className="w-screen h-screen flex flex-col overflow-hidden relative"
+      style={{ background: "var(--bg-canvas)", color: "var(--text-primary)" }}
+    >
+      {/* 自定义 36px 极简毛玻璃标题栏（全屏时自动隐藏以获得纯粹观感） */}
+      {!isFullscreen && (
+        <TitleBar
+          doc={doc}
+          currentIndex={currentIndex}
+          totalCount={items.length}
+          zoomPercent={zoom * 100}
+          theme={theme}
+          defaultAppRegistered={defaultAppStatus?.registered ?? false}
+          wheelBehavior={wheelBehavior}
+          onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          onOpenFile={handleOpenFileDialog}
+          onOpenDefaultApp={handleOpenDefaultAppModal}
+          onOpenWheelSettings={handleOpenWheelSettings}
+          onResetZoom={toggleActualOrFit}
+        />
+      )}
+
+      {/* 主体区域：画布 + 按需滑出右侧工作台 */}
+      <div className="flex-1 flex min-h-0 relative">
+        <div ref={stageContainerRef} className="flex-1 flex flex-col min-w-0 relative">
+          {!doc ? (
+            <WelcomeDropzone
+              isDraggingFile={isDraggingFile}
+              defaultAppRegistered={defaultAppStatus?.registered ?? false}
+              onOpenFile={handleOpenFileDialog}
+              onOpenFolder={handleOpenFolderDialog}
+              onOpenDefaultApp={handleOpenDefaultAppModal}
+            />
+          ) : (
+            <>
+              <ImageCanvas
+                doc={doc}
+                canPrev={currentIndex > 0}
+                canNext={currentIndex < items.length - 1}
+                onPrev={() => selectByIndex(currentIndex - 1)}
+                onNext={() => selectByIndex(currentIndex + 1)}
+                zoom={zoom}
+                pan={pan}
+                onZoomChange={(nextZ, nextP) => {
+                  setZoom(nextZ);
+                  if (nextP) setPan(nextP);
+                }}
+                onPanChange={setPan}
+                onFitRequest={() => fitImageToViewport(doc.width, doc.height)}
+                onToggleActualSize={toggleActualOrFit}
+                cropActive={activeTab === "crop"}
+                cropRect={cropRect}
+                cropAspect={cropAspect}
+                onCropChange={setCropRect}
+                previewRotateAngle={activeTab === "crop" ? previewRotateAngle : 0}
+                compareTag={compareTag}
+                onApplyCompare={handleApplyCompare}
+                onDiscardCompare={handleDiscardCompare}
+                busyMessage={busyMessage}
+                wheelBehavior={wheelBehavior}
+                onFirstWheel={handleFirstWheel}
+              />
+
+              {/* 底部悬浮毛玻璃胶囊工具栏 */}
+              <FloatingDock
+                doc={doc}
+                activeTab={activeTab}
+                showFilmstrip={showFilmstrip}
+                isFullscreen={isFullscreen}
+                onSelectTab={(t) => {
+                  setActiveTab(t);
+                  if (t !== "crop") setPreviewRotateAngle(0);
+                }}
+                onToggleFilmstrip={() => setShowFilmstrip((v) => !v)}
+                onToggleFullscreen={toggleFullscreen}
+                onZoomIn={() => stepZoom(1.25)}
+                onZoomOut={() => stepZoom(1 / 1.25)}
+                onFitWindow={() => fitImageToViewport(doc.width, doc.height)}
+                onRotateLeft={() => handleRotate90(false)}
+                onRotateRight={() => handleRotate90(true)}
+                onFlipH={() => handleFlip(true)}
+                onFlipV={() => handleFlip(false)}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onResetOriginal={handleResetOriginal}
+              />
+            </>
+          )}
+
+          {/* 拖拽覆盖提示框（已有图片时同样可随时拖入新图片） */}
+          {doc && isDraggingFile && (
+            <div className="absolute inset-3 rounded-2xl border-2 border-dashed border-sky-400 bg-sky-500/12 backdrop-blur-sm flex items-center justify-center z-50 pointer-events-none">
+              <div className="glass-surface px-6 py-3 rounded-2xl text-sm font-medium text-sky-300">
+                松开鼠标即可打开新图片
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 按需滑出右侧专业面板 */}
+        {doc && activeTab === "info" && (
+          <InfoPanel
+            doc={doc}
+            info={exifInfo}
+            loading={exifLoading}
+            onRevealInExplorer={() => api.revealInExplorer(doc.path).catch(() => {})}
+            onClose={() => setActiveTab("none")}
+          />
+        )}
+
+        {doc && activeTab === "crop" && (
+          <CropRotatePanel
+            doc={doc}
+            cropRect={cropRect}
+            cropAspect={cropAspect}
+            previewRotateAngle={previewRotateAngle}
+            onSelectAspect={handleSelectCropAspect}
+            onCropChange={setCropRect}
+            onApplyCrop={handleApplyCrop}
+            onResetCrop={() => {
+              setCropAspect("free");
+              setCropRect({ x: 0, y: 0, width: doc.width, height: doc.height });
+            }}
+            onPreviewAngleChange={setPreviewRotateAngle}
+            onApplyFreeRotate={handleApplyFreeRotate}
+            onRotate90={handleRotate90}
+            onFlip={handleFlip}
+            onClose={() => {
+              setPreviewRotateAngle(0);
+              setActiveTab("none");
+            }}
+          />
+        )}
+
+        {doc && activeTab === "resize" && (
+          <ResizePanel
+            doc={doc}
+            onApplyResize={handleApplyResize}
+            onClose={() => setActiveTab("none")}
+          />
+        )}
+
+        {doc && activeTab === "enhance" && (
+          <EnhancePanel
+            doc={doc}
+            aiStatus={aiStatus}
+            onRunFastEnhance={handleRunFastEnhance}
+            onRunAiUpscale={handleRunAiUpscale}
+            onDownloadAiEngine={handleDownloadAiEngine}
+            onClose={() => setActiveTab("none")}
+          />
+        )}
+
+        {doc && activeTab === "export" && (
+          <ExportPanel
+            doc={doc}
+            onExportSaveAs={handleExportSaveAs}
+            onExportQuickCopy={handleExportQuickCopy}
+            onOverwriteOriginal={handleOverwriteOriginal}
+            onClose={() => setActiveTab("none")}
+          />
+        )}
+      </div>
+
+      {/* 底部可收起低内存胶片缩略图带 */}
+      {doc && showFilmstrip && !isFullscreen && (
+        <Filmstrip items={items} currentIndex={currentIndex} onSelect={selectByIndex} />
+      )}
+
+      {/* 鼠标滚轮行为偏好选择弹窗（首次滚轮自动弹出） */}
+      {wheelModalOpen && (
+        <WheelModeModal
+          isFirstTime={wheelModalFirstTime}
+          currentMode={wheelBehavior}
+          onSelect={handleSelectWheelBehavior}
+          onClose={() => setWheelModalOpen(false)}
+        />
+      )}
+
+      {/* Windows 默认看图程序与格式关联设置弹窗 */}
+      {defaultAppOpen && (
+        <DefaultAppModal
+          status={defaultAppStatus}
+          busy={defaultAppBusy}
+          onRegisterAndOpenSettings={() => handleRegisterDefaultApp(true)}
+          onRegisterOnly={() => handleRegisterDefaultApp(false)}
+          onUnregister={handleUnregisterDefaultApp}
+          onClose={() => setDefaultAppOpen(false)}
+        />
+      )}
+
+      {/* 顶部悬浮轻提示 Toast */}
+      {toast && (
+        <div
+          className={`fixed top-12 left-1/2 -translate-x-1/2 px-4 py-2 rounded-xl text-xs font-medium shadow-xl z-50 glass-surface border ${
+            toast.tone === "error"
+              ? "text-rose-300 border-rose-500/40"
+              : toast.tone === "success"
+              ? "text-emerald-300 border-emerald-500/40"
+              : "text-sky-200 border-sky-400/30"
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}

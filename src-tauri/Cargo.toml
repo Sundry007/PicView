@@ -1,0 +1,56 @@
+[package]
+name = "picview"
+version = "1.0.0"
+description = "PicView — 轻量化低内存高性能现代看图与基础精修软件"
+authors = ["PicView"]
+edition = "2021"
+
+[features]
+# 默认静态嵌入构建后的前端 dist 资产，确保直接 cargo build --release 产物即可独立双击运行
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 全纯 Rust 多格式图像编解码与高性能 SIMD 缩放
+image = { version = "0.25", default-features = false, features = [
+    "png",
+    "jpeg",
+    "gif",
+    "webp",
+    "bmp",
+    "ico",
+    "tiff",
+    "tga",
+    "qoi",
+    "hdr",
+    "exr",
+    "pnm",
+    "ff",
+    "rayon",
+] }
+fast_image_resize = { version = "5.1", features = ["image"] }
+rayon = "1.10"
+resvg = "0.45"
+psd = "0.3"
+kamadak-exif = "0.6"
+lru = "0.12"
+percent-encoding = "2.3"
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
+# 纯 Rust AVIF 编码支持（关闭 asm 以零外部汇编器依赖）
+ravif = { version = "0.11", default-features = false, features = ["threading"] }
+rgb = "0.8"
+
+[profile.release]
+# 极致性能优化与紧凑二进制体积
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

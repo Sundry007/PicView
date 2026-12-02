@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Check, X, MoveHorizontal } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, MoveHorizontal, X } from "lucide-react";
 import type { AspectRatioPreset, CropRect, ImageDocument, WheelBehavior } from "../types";
 import { getComparePreviewUrl, getCurrentImageUrl } from "../api/tauri";
 
@@ -15,22 +15,19 @@ interface ImageCanvasProps {
   onPanChange: (pan: { x: number; y: number }) => void;
   onFitRequest: () => void;
   onToggleActualSize: () => void;
-  /** 是否处于裁剪模式 */
   cropActive: boolean;
   cropRect: CropRect;
   cropAspect: AspectRatioPreset;
   onCropChange: (rect: CropRect) => void;
-  /** 自由角度实时预览（度） */
   previewRotateAngle: number;
-  /** 是否显示高清对比预览 */
   compareTag: number;
   onApplyCompare: () => void;
   onDiscardCompare: () => void;
   busyMessage: string | null;
-  /** 鼠标滚轮行为偏好（null 表示首次使用尚未设置） */
   wheelBehavior: WheelBehavior | null;
-  /** 首次滚动鼠标滚轮时触发询问弹窗 */
   onFirstWheel: () => void;
+  /** 缩放 HUD 提示版本号（由缩放动作递增触发柔和浮现） */
+  zoomHudTick: number;
 }
 
 type DragHandle = "move" | "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
@@ -62,7 +59,8 @@ function aspectPresetToNumber(preset: AspectRatioPreset, doc: ImageDocument): nu
 
 /**
  * 120fps GPU 合成层主图像画布
- * 集成：以光标为中心的平滑缩放、拖拽平移、交互式 8 向裁剪框、旋转校准网格、高清分屏对比拉杆
+ * 集成：以光标为中心的平滑缩放、中央微光缩放 HUD、8 向交互裁剪框、
+ * 旋转校准网格、以及支持拖拽/键盘/快捷定位的高清分屏对比拉杆
  */
 export const ImageCanvas: React.FC<ImageCanvasProps> = ({
   doc,
@@ -86,6 +84,7 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
   busyMessage,
   wheelBehavior,
   onFirstWheel,
+  zoomHudTick,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const lastWheelNavRef = useRef<number>(0);
@@ -96,6 +95,20 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
   const [splitPercent, setSplitPercent] = useState(50);
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
 
+  // 缩放百分比中央微光 HUD（操作缩放时显示 850ms 后淡出）
+  const [showZoomHud, setShowZoomHud] = useState(false);
+  const zoomHudTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (zoomHudTick <= 0) return;
+    setShowZoomHud(true);
+    if (zoomHudTimerRef.current) window.clearTimeout(zoomHudTimerRef.current);
+    zoomHudTimerRef.current = window.setTimeout(() => setShowZoomHud(false), 850);
+    return () => {
+      if (zoomHudTimerRef.current) window.clearTimeout(zoomHudTimerRef.current);
+    };
+  }, [zoomHudTick]);
+
   // 裁剪框拖拽状态
   const cropDragRef = useRef<{
     handle: DragHandle;
@@ -104,7 +117,6 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
     initial: CropRect;
   } | null>(null);
 
-  // 切换新对比预览时重置分隔条到中间
   useEffect(() => {
     if (doc.hasComparePreview) {
       setSplitPercent(50);
@@ -117,13 +129,11 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
       e.preventDefault();
       if (Math.abs(e.deltaY) < 0.5) return;
 
-      // 首次使用鼠标滚轮时弹出偏好引导弹窗，不误操作当前画布
       if (wheelBehavior === null) {
         onFirstWheel();
         return;
       }
 
-      // Ctrl+滚轮 恒为缩放；Shift+滚轮 恒为切图；裁剪/高清对比期间默认缩放避免误切丢失预览
       const effectiveMode: WheelBehavior = e.ctrlKey
         ? "zoom"
         : e.shiftKey
@@ -134,7 +144,6 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
 
       if (effectiveMode === "navigate") {
         const now = performance.now();
-        // 130ms 防抖冷却，适配高精度触控板与自由滚轮，避免一次连跳多张
         if (now - lastWheelNavRef.current < 130) return;
         lastWheelNavRef.current = now;
         if (e.deltaY < 0) {
@@ -149,7 +158,6 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
       if (!container) return;
 
       const rect = container.getBoundingClientRect();
-      // 鼠标相对视口中心的偏移
       const cx = e.clientX - (rect.left + rect.width / 2);
       const cy = e.clientY - (rect.top + rect.height / 2);
 
@@ -157,7 +165,6 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
       const nextZoom = Math.min(32, Math.max(0.05, zoom * factor));
       const scaleRatio = nextZoom / zoom;
 
-      // 维持光标处图像像素锚点不动
       const nextPan = {
         x: cx - (cx - pan.x) * scaleRatio,
         y: cy - (cy - pan.y) * scaleRatio,
@@ -179,7 +186,6 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
     ]
   );
 
-  // 画布左键拖拽平移
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest("[data-interactive='true']")) return;
@@ -192,7 +198,6 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
     };
   };
 
-  // 全局鼠标移动与抬起处理（平移 / 裁剪拖拽 / 分屏对比拉杆）
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (isDraggingSplit && containerRef.current) {
@@ -225,22 +230,21 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
           let bottom = initial.y + initial.height;
 
           if (handle.includes("w")) left = Math.min(right - minSize, Math.max(0, initial.x + dx));
-          if (handle.includes("e")) right = Math.max(left + minSize, Math.min(maxW, initial.x + initial.width + dx));
+          if (handle.includes("e"))
+            right = Math.max(left + minSize, Math.min(maxW, initial.x + initial.width + dx));
           if (handle.includes("n")) top = Math.min(bottom - minSize, Math.max(0, initial.y + dy));
-          if (handle.includes("s")) bottom = Math.max(top + minSize, Math.min(maxH, initial.y + initial.height + dy));
+          if (handle.includes("s"))
+            bottom = Math.max(top + minSize, Math.min(maxH, initial.y + initial.height + dy));
 
           width = right - left;
           height = bottom - top;
 
-          // 如果锁定了宽高比，则按拖拽主轴同步约束另一维且不越界
           if (ratio !== null) {
             if (handle === "n" || handle === "s") {
               width = height * ratio;
               const center = initial.x + initial.width / 2;
               left = center - width / 2;
-              if (left < 0) {
-                left = 0;
-              }
+              if (left < 0) left = 0;
               if (left + width > maxW) {
                 width = maxW - left;
                 height = width / ratio;
@@ -256,12 +260,10 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
                   width = height * ratio;
                   if (handle.includes("w")) left = right - width;
                 }
-              } else {
-                if (top + height > maxH) {
-                  height = maxH - top;
-                  width = height * ratio;
-                  if (handle.includes("w")) left = right - width;
-                }
+              } else if (top + height > maxH) {
+                height = maxH - top;
+                width = height * ratio;
+                if (handle.includes("w")) left = right - width;
               }
             }
           }
@@ -327,14 +329,12 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
     ? getComparePreviewUrl(doc.revision, compareTag)
     : null;
 
-  // 高倍放大时采用像素清晰模式，缩小或正常浏览保持高质量双线性/各向异性过滤
   const crispPixelRendering = zoom >= 4;
-
   const displayW = doc.width * zoom;
   const displayH = doc.height * zoom;
 
   return (
-    <div
+    <main
       ref={containerRef}
       onWheel={handleWheel}
       onMouseDown={handleMouseDown}
@@ -354,17 +354,19 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
           width: `${displayW}px`,
           height: `${displayH}px`,
           transform: `translate3d(${pan.x}px, ${pan.y}px, 0)`,
-          transition: isPanning || cropDragRef.current || isDraggingSplit ? "none" : "transform 60ms cubic-bezier(0.2, 0.8, 0.2, 1)",
+          transition:
+            isPanning || cropDragRef.current || isDraggingSplit
+              ? "none"
+              : "transform 65ms cubic-bezier(0.2, 0.8, 0.2, 1)",
         }}
       >
-        {/* 图像层（含透明背景棋盘格与自由旋转微调预览） */}
         <div
-          className={`relative w-full h-full overflow-hidden rounded-[2px] shadow-2xl ${
+          className={`relative w-full h-full overflow-hidden rounded-[3px] ${
             doc.hasAlpha || doc.isVector ? "checkerboard-bg" : ""
           }`}
           style={{
             transform: previewRotateAngle !== 0 ? `rotate(${previewRotateAngle}deg)` : undefined,
-            boxShadow: "0 20px 60px -15px rgba(0,0,0,0.65)",
+            boxShadow: "var(--shadow-image)",
           }}
         >
           {/* 原图 / 当前编辑图 */}
@@ -389,7 +391,7 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
               >
                 <img
                   src={compareUrl}
-                  alt="高清预览"
+                  alt="高清预览对比图"
                   decoding="async"
                   className="w-full h-full object-contain block"
                   style={{
@@ -398,20 +400,49 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
                 />
               </div>
 
-              {/* 发光分割线与可拖拽手柄 */}
+              {/* 发光光学分割线与支持鼠标拖拽 + 键盘步进的对比手柄 */}
               <div
                 data-interactive="true"
+                role="slider"
+                tabIndex={0}
+                aria-label="原图与高清图分屏对比滑杆"
+                aria-valuemin={1}
+                aria-valuemax={99}
+                aria-valuenow={Math.round(splitPercent)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowLeft") {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setSplitPercent((v) => Math.max(1, v - 5));
+                  } else if (e.key === "ArrowRight") {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    setSplitPercent((v) => Math.min(99, v + 5));
+                  }
+                }}
                 onMouseDown={(e) => {
                   e.stopPropagation();
                   e.preventDefault();
                   setIsDraggingSplit(true);
                 }}
-                className="absolute top-0 bottom-0 w-7 -ml-3.5 flex items-center justify-center cursor-ew-resize z-30"
+                className="absolute top-0 bottom-0 w-8 -ml-4 flex items-center justify-center cursor-ew-resize z-30"
                 style={{ left: `${splitPercent}%` }}
               >
-                <div className="w-[2px] h-full bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.95)]" />
-                <div className="absolute w-8 h-8 rounded-full bg-slate-900/90 border-2 border-sky-400 text-sky-300 flex items-center justify-center shadow-lg hover:scale-110 transition-transform">
-                  <MoveHorizontal className="w-4 h-4" />
+                <div
+                  className="w-[2px] h-full"
+                  style={{
+                    background: "linear-gradient(180deg, #8b5cf6 0%, #22d3ee 100%)",
+                    boxShadow: "0 0 14px rgba(139, 92, 246, 0.9)",
+                  }}
+                />
+                <div
+                  className="absolute w-8 h-8 rounded-full flex items-center justify-center shadow-xl border-2 text-white"
+                  style={{
+                    background: "linear-gradient(135deg, #7c3aed, #0891b2)",
+                    borderColor: "#ffffff",
+                  }}
+                >
+                  <MoveHorizontal className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
                 </div>
               </div>
             </>
@@ -422,10 +453,7 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
             <div className="absolute inset-0 pointer-events-none z-20">
               <div className="w-full h-full grid grid-cols-4 grid-rows-4">
                 {Array.from({ length: 16 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className="border border-sky-300/25"
-                  />
+                  <div key={idx} className="border border-cyan-300/30" />
                 ))}
               </div>
             </div>
@@ -435,19 +463,18 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
         {/* 交互式裁剪框覆盖层 */}
         {cropActive && !doc.hasComparePreview && (
           <div className="absolute inset-0 z-20 pointer-events-none">
-            {/* 外部暗化遮罩（四块拼合，避免 SVG 缩放模糊） */}
             <div
-              className="absolute left-0 right-0 top-0 bg-black/62"
+              className="absolute left-0 right-0 top-0 bg-black/64"
               style={{ height: `${(cropRect.y / doc.height) * 100}%` }}
             />
             <div
-              className="absolute left-0 right-0 bottom-0 bg-black/62"
+              className="absolute left-0 right-0 bottom-0 bg-black/64"
               style={{
                 height: `${((doc.height - cropRect.y - cropRect.height) / doc.height) * 100}%`,
               }}
             />
             <div
-              className="absolute left-0 bg-black/62"
+              className="absolute left-0 bg-black/64"
               style={{
                 top: `${(cropRect.y / doc.height) * 100}%`,
                 height: `${(cropRect.height / doc.height) * 100}%`,
@@ -455,7 +482,7 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
               }}
             />
             <div
-              className="absolute right-0 bg-black/62"
+              className="absolute right-0 bg-black/64"
               style={{
                 top: `${(cropRect.y / doc.height) * 100}%`,
                 height: `${(cropRect.height / doc.height) * 100}%`,
@@ -463,7 +490,6 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
               }}
             />
 
-            {/* 裁剪高亮框本体 */}
             <div
               data-interactive="true"
               onMouseDown={(e) => startCropDrag("move", e)}
@@ -483,7 +509,12 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
               </div>
 
               {/* 实时裁剪尺寸浮标 */}
-              <div className="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-md bg-slate-950/90 border border-white/15 text-[11px] font-medium text-sky-300 tabular-nums whitespace-nowrap pointer-events-none shadow-md">
+              <div
+                className="absolute -top-7 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-md text-[11px] font-mono font-semibold text-white tabular-nums whitespace-nowrap pointer-events-none shadow-lg"
+                style={{
+                  background: "linear-gradient(135deg, rgba(124,58,237,0.92), rgba(8,145,178,0.92))",
+                }}
+              >
                 {Math.round(cropRect.width)} × {Math.round(cropRect.height)} px
               </div>
 
@@ -500,7 +531,7 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
                   key={id}
                   data-interactive="true"
                   onMouseDown={(e) => startCropDrag(id, e)}
-                  className={`absolute w-3.5 h-3.5 rounded-full bg-white border-2 border-sky-500 shadow ${cls}`}
+                  className={`absolute w-3.5 h-3.5 rounded-full bg-white border-2 border-violet-500 shadow-md ${cls}`}
                 />
               ))}
 
@@ -517,7 +548,7 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
                   key={id}
                   data-interactive="true"
                   onMouseDown={(e) => startCropDrag(id, e)}
-                  className={`absolute rounded-full bg-white/95 border border-sky-500 shadow ${cls}`}
+                  className={`absolute rounded-full bg-white/95 border border-violet-500 shadow ${cls}`}
                 />
               ))}
             </div>
@@ -525,16 +556,28 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
         )}
       </div>
 
+      {/* 中央柔和缩放 HUD 胶囊（缩放时短暂浮现，不拦截任何鼠标事件） */}
+      {showZoomHud && !busyMessage && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute top-1/2 left-1/2 px-4 py-2 rounded-2xl glass-surface font-mono text-sm font-semibold tabular-nums z-30 animate-hud-in"
+          style={{ color: "var(--text-primary)" }}
+        >
+          {Math.round(zoom * 100)}%
+        </div>
+      )}
+
       {/* 左右悬浮切图导航箭头（鼠标悬停视口时轻柔显现） */}
       {canPrev && !cropActive && !doc.hasComparePreview && (
         <button
           data-interactive="true"
           onClick={onPrev}
           title="上一张 (←)"
-          className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full glass-surface flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-200 hover:scale-105 cursor-pointer z-20"
+          aria-label="上一张图片"
+          className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full glass-surface flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 cursor-pointer z-20 interactive-item"
           style={{ color: "var(--text-primary)" }}
         >
-          <ChevronLeft className="w-5 h-5" />
+          <ChevronLeft className="w-5 h-5" strokeWidth={1.85} aria-hidden="true" />
         </button>
       )}
       {canNext && !cropActive && !doc.hasComparePreview && (
@@ -542,47 +585,64 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
           data-interactive="true"
           onClick={onNext}
           title="下一张 (→)"
-          className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full glass-surface flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-200 hover:scale-105 cursor-pointer z-20"
+          aria-label="下一张图片"
+          className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full glass-surface flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 cursor-pointer z-20 interactive-item"
           style={{ color: "var(--text-primary)" }}
         >
-          <ChevronRight className="w-5 h-5" />
+          <ChevronRight className="w-5 h-5" strokeWidth={1.85} aria-hidden="true" />
         </button>
       )}
 
-      {/* 高清分屏对比顶部徽章与底部确认栏 */}
+      {/* 高清分屏对比顶部徽章与底部确认控制栏（含 WCAG 单击替代分屏位置） */}
       {doc.hasComparePreview && (
         <>
-          <div className="absolute top-4 left-4 px-2.5 py-1 rounded-lg glass-surface text-[11px] font-medium z-30 pointer-events-none">
-            原图 · {doc.width} × {doc.height}
+          <div className="absolute top-4 left-4 px-3 py-1 rounded-xl glass-surface text-[11px] font-medium z-30 pointer-events-none">
+            原图 · <span className="font-mono tabular-nums">{doc.width} × {doc.height}</span>
           </div>
-          <div className="absolute top-4 right-4 px-2.5 py-1 rounded-lg glass-surface text-[11px] font-medium text-sky-400 z-30 pointer-events-none">
-            {doc.compareLabel ?? "高清预览"} · {doc.comparePreviewWidth} × {doc.comparePreviewHeight}
+          <div
+            className="absolute top-4 right-4 px-3 py-1 rounded-xl glass-surface text-[11px] font-medium z-30 pointer-events-none"
+            style={{ color: "var(--accent)" }}
+          >
+            {doc.compareLabel ?? "高清预览"} ·{" "}
+            <span className="font-mono tabular-nums">
+              {doc.comparePreviewWidth} × {doc.comparePreviewHeight}
+            </span>
           </div>
 
           <div
             data-interactive="true"
-            className="absolute bottom-20 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-2 rounded-2xl glass-surface z-30"
+            className="absolute bottom-20 left-1/2 -translate-x-1/2 flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl glass-surface z-30"
           >
-            <span className="text-xs px-1.5" style={{ color: "var(--text-secondary)" }}>
-              左右拖动中间滑杆对比清晰度（可滚轮放大细看）
-            </span>
+            <div className="flex items-center gap-1 pr-1 border-r" style={{ borderColor: "var(--border-subtle)" }}>
+              {[25, 50, 75].map((pct) => (
+                <button
+                  key={pct}
+                  onClick={() => setSplitPercent(pct)}
+                  aria-label={`将对比中线定位至 ${pct}%`}
+                  className="px-2 py-1 rounded-lg text-[10.5px] font-mono tabular-nums interactive-item"
+                  style={
+                    Math.abs(splitPercent - pct) < 3
+                      ? { background: "var(--bg-active)", color: "var(--brand)" }
+                      : { color: "var(--text-secondary)" }
+                  }
+                >
+                  {pct}%
+                </button>
+              ))}
+            </div>
             <button
               onClick={onDiscardCompare}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer"
-              style={{
-                borderColor: "var(--border-strong)",
-                color: "var(--text-secondary)",
-              }}
+              className="flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-medium btn-secondary"
             >
-              <X className="w-3.5 h-3.5" />
-              放弃
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>放弃</span>
             </button>
             <button
               onClick={onApplyCompare}
-              className="flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-medium text-white bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 shadow cursor-pointer"
+              className="flex items-center gap-1 px-3.5 py-1.5 rounded-xl text-xs font-semibold btn-brand"
             >
-              <Check className="w-3.5 h-3.5" />
-              应用高清结果
+              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>应用高清结果</span>
             </button>
           </div>
         </>
@@ -590,13 +650,21 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
 
       {/* 后台高速处理/AI 推理悬浮提示条 */}
       {busyMessage && (
-        <div className="absolute inset-0 bg-black/35 backdrop-blur-[2px] flex items-center justify-center z-40">
-          <div className="glass-surface px-5 py-3.5 rounded-2xl flex items-center gap-3">
-            <div className="w-4 h-4 rounded-full border-2 border-sky-400 border-t-transparent animate-spin" />
+        <div
+          role="status"
+          aria-live="assertive"
+          className="absolute inset-0 backdrop-blur-[2px] flex items-center justify-center z-40"
+          style={{ background: "var(--scrim)" }}
+        >
+          <div className="glass-modal px-5 py-3.5 rounded-2xl flex items-center gap-3 animate-modal-in">
+            <div
+              className="w-4 h-4 rounded-full border-2 border-t-transparent animate-spin"
+              style={{ borderColor: "var(--brand)", borderTopColor: "transparent" }}
+            />
             <span className="text-xs font-medium">{busyMessage}</span>
           </div>
         </div>
       )}
-    </div>
+    </main>
   );
 };

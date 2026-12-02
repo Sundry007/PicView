@@ -5,7 +5,7 @@
 ; ============================================================================
 
 #define MyAppName "PicView"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "PicView Studio"
 #define MyAppExeName "picview.exe"
 #define MyAppProgId "PicView.Image"

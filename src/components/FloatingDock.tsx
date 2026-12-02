@@ -10,13 +10,13 @@ import {
   Minimize,
   Redo2,
   RotateCcw,
+  RotateCcwSquare,
   RotateCw,
   Scaling,
   Sparkles,
   Undo2,
   ZoomIn,
   ZoomOut,
-  RotateCcwSquare,
 } from "lucide-react";
 import type { ImageDocument, PanelTab } from "../types";
 
@@ -41,7 +41,7 @@ interface FloatingDockProps {
 }
 
 interface DockButtonProps {
-  icon: React.FC<{ className?: string }>;
+  icon: React.FC<{ className?: string; strokeWidth?: number }>;
   title: string;
   label?: string;
   active?: boolean;
@@ -63,20 +63,29 @@ const DockButton: React.FC<DockButtonProps> = ({
     onClick={onClick}
     disabled={disabled}
     title={title}
-    className={`h-8 shrink-0 rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
+    aria-label={title}
+    aria-pressed={active}
+    className={`h-8 shrink-0 rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
       label ? "px-2.5" : "w-8"
-    } ${
+    } ${!active ? "interactive-item" : ""}`}
+    style={
       active
-        ? "bg-sky-500/20 text-sky-400 ring-1 ring-sky-400/40"
+        ? {
+            background: "var(--bg-active)",
+            color: "var(--brand)",
+            boxShadow: "inset 0 0 0 1px var(--border-accent)",
+          }
         : highlight
-        ? "text-sky-400 hover:bg-sky-500/15"
-        : "hover:bg-white/10"
-    }`}
-    style={{
-      color: active || highlight ? undefined : "var(--text-primary)",
-    }}
+        ? {
+            background: "var(--bg-accent-soft)",
+            color: "var(--accent)",
+          }
+        : {
+            color: "var(--text-primary)",
+          }
+    }
   >
-    <Icon className="w-4 h-4 shrink-0" />
+    <Icon className="w-4 h-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
     {label && <span className="text-[11.5px] font-medium whitespace-nowrap">{label}</span>}
   </button>
 );
@@ -86,8 +95,8 @@ const Divider = () => (
 );
 
 /**
- * 底部悬浮毛玻璃胶囊工具栏
- * 布局克制、分层清晰：缩放 | 一键旋转翻转 | 核心 P 图工作台 | 撤销重做 | 视图控制
+ * 底部悬浮光学玻璃分段 Dock 工具栏
+ * 单行防挤压设计、双主题语义状态对齐、完整 ARIA 选中态播报
  */
 export const FloatingDock: React.FC<FloatingDockProps> = ({
   doc,
@@ -113,7 +122,10 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   };
 
   return (
-    <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[96vw]">
+    <nav
+      aria-label="主图像操作工具栏"
+      className="pointer-events-none absolute bottom-3.5 left-1/2 -translate-x-1/2 z-30 max-w-[96vw]"
+    >
       <div className="pointer-events-auto glass-surface rounded-2xl px-2.5 py-1.5 flex flex-nowrap items-center gap-0.5 overflow-x-auto overflow-y-hidden">
         {/* 视图缩放 */}
         <DockButton icon={ZoomOut} title="缩小 (-)" onClick={onZoomOut} />
@@ -179,7 +191,7 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         {doc.isDirty && (
           <DockButton
             icon={RotateCcwSquare}
-            title="放弃修改并恢复原图"
+            title="放弃全部修改并恢复原图"
             onClick={onResetOriginal}
           />
         )}
@@ -202,19 +214,27 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
         <button
           onClick={onToggleFullscreen}
           title="全屏沉浸模式 (F11)"
-          className={`h-8 px-2.5 shrink-0 whitespace-nowrap rounded-xl text-[11.5px] font-medium flex items-center gap-1 transition-colors cursor-pointer ${
-            isFullscreen ? "bg-sky-500/20 text-sky-400" : "hover:bg-white/10"
-          }`}
-          style={{ color: isFullscreen ? undefined : "var(--text-secondary)" }}
+          aria-label={isFullscreen ? "退出全屏" : "进入全屏"}
+          aria-pressed={isFullscreen}
+          className="h-8 px-2.5 shrink-0 whitespace-nowrap rounded-xl text-[11.5px] font-medium flex items-center gap-1 interactive-item"
+          style={
+            isFullscreen
+              ? {
+                  background: "var(--bg-active)",
+                  color: "var(--brand)",
+                  boxShadow: "inset 0 0 0 1px var(--border-accent)",
+                }
+              : { color: "var(--text-secondary)" }
+          }
         >
           {isFullscreen ? (
-            <Minimize className="w-3.5 h-3.5 shrink-0" />
+            <Minimize className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           ) : (
-            <Maximize className="w-3.5 h-3.5 shrink-0" />
+            <Maximize className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           )}
           <span>{isFullscreen ? "退出" : "全屏"}</span>
         </button>
       </div>
-    </div>
+    </nav>
   );
 };

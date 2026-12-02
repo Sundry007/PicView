@@ -1,47 +1,137 @@
 @import "tailwindcss";
 
+/*
+ * PicView Design System — Powered by ui-ux-pro-max (Photo Editor & Filters)
+ * 核心美学：OLED 暗房精修紫 (#8B5CF6 / #7C3AED) × 光学青蓝 (#06B6D4 / #0891B2)
+ * 严格保证深色暗房 & 浅色工作室双主题文本对比度 >= 4.5:1、可见键盘焦点与减动效适配
+ */
+
+@theme {
+  --color-brand-primary: #7c3aed;
+  --color-brand-secondary: #6366f1;
+  --color-brand-cyan: #0891b2;
+  --font-sans: "Inter", "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Consolas", ui-monospace, monospace;
+}
+
 @layer base {
   :root {
-    --bg-canvas: #0b0c0f;
-    --bg-elevated: rgba(20, 22, 28, 0.84);
-    --bg-panel: rgba(17, 19, 24, 0.90);
-    --bg-hover: rgba(255, 255, 255, 0.08);
-    --bg-active: rgba(56, 189, 248, 0.16);
+    color-scheme: dark;
+    /* 三层深邃暗房表面层级（OLED 友好低发白，精准还原照片色彩） */
+    --bg-canvas: #08090d;
+    --bg-panel: rgba(14, 16, 23, 0.92);
+    --bg-elevated: rgba(20, 23, 33, 0.88);
+    --bg-surface: rgba(25, 29, 42, 0.72);
+    --bg-surface-solid: #151925;
+    --bg-hover: rgba(255, 255, 255, 0.075);
+    --bg-pressed: rgba(255, 255, 255, 0.12);
+    --bg-active: rgba(124, 58, 237, 0.20);
+    --bg-accent-soft: rgba(6, 182, 212, 0.15);
+
+    /* 细腻光学边界 */
     --border-subtle: rgba(255, 255, 255, 0.08);
     --border-strong: rgba(255, 255, 255, 0.15);
-    --text-primary: #f1f5f9;
-    --text-secondary: #94a3b8;
-    --text-muted: #64748b;
-    --accent: #38bdf8;
-    --accent-hover: #7dd3fc;
-    --accent-solid: #0ea5e9;
-    --checker-a: #15171d;
-    --checker-b: #1e212a;
-    --shadow-float: 0 18px 48px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --border-accent: rgba(139, 92, 246, 0.50);
+    --border-cyan: rgba(34, 211, 238, 0.45);
+    --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+    /* WCAG AA/AAA 高可读文字层级（暗底 >= 7:1 / 次级 >= 4.8:1） */
+    --text-primary: #f8fafc;
+    --text-secondary: #a8b3c7;
+    --text-muted: #7c8aa2;
+    --text-on-brand: #ffffff;
+
+    /* 专业暗房双主色（Editor Violet × Filter Cyan） */
+    --brand: #8b5cf6;
+    --brand-solid: #7c3aed;
+    --brand-hover: #a78bfa;
+    --accent: #22d3ee;
+    --accent-solid: #0891b2;
+    --accent-hover: #67e8f9;
+    --success: #34d399;
+    --success-soft: rgba(16, 185, 129, 0.16);
+    --warning: #fbbf24;
+    --warning-soft: rgba(245, 158, 11, 0.15);
+    --danger: #fb7185;
+    --danger-soft: rgba(244, 63, 94, 0.16);
+    --ring: #a78bfa;
+
+    /* 透明通道精致棋盘格 */
+    --checker-a: #12151d;
+    --checker-b: #1b202c;
+
+    /* 悬浮阴影与遮罩 */
+    --scrim: rgba(4, 6, 11, 0.68);
+    --shadow-float: 0 20px 54px -14px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    --shadow-modal: 0 28px 72px -16px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+    --shadow-image: 0 24px 64px -18px rgba(0, 0, 0, 0.75);
+
+    /* 共享动效令牌 */
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --dur-fast: 140ms;
+    --dur-normal: 220ms;
   }
 
+  /* 浅色工作室主题 — 独立调校色值，杜绝刺眼纯白与隐身边框 */
   html.light {
-    --bg-canvas: #f2f4f8;
-    --bg-elevated: rgba(255, 255, 255, 0.84);
-    --bg-panel: rgba(250, 251, 253, 0.92);
+    color-scheme: light;
+    --bg-canvas: #edf0f5;
+    --bg-panel: rgba(249, 250, 252, 0.94);
+    --bg-elevated: rgba(255, 255, 255, 0.92);
+    --bg-surface: rgba(255, 255, 255, 0.85);
+    --bg-surface-solid: #ffffff;
     --bg-hover: rgba(15, 23, 42, 0.06);
-    --bg-active: rgba(14, 165, 233, 0.14);
-    --border-subtle: rgba(15, 23, 42, 0.08);
-    --border-strong: rgba(15, 23, 42, 0.15);
+    --bg-pressed: rgba(15, 23, 42, 0.11);
+    --bg-active: rgba(124, 58, 237, 0.12);
+    --bg-accent-soft: rgba(8, 145, 178, 0.11);
+
+    --border-subtle: rgba(15, 23, 42, 0.09);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --border-accent: rgba(124, 58, 237, 0.45);
+    --border-cyan: rgba(8, 145, 178, 0.45);
+    --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+
     --text-primary: #0f172a;
-    --text-secondary: #475569;
-    --text-muted: #94a3b8;
-    --accent: #0284c7;
-    --accent-hover: #0369a1;
-    --accent-solid: #0284c7;
-    --checker-a: #e2e8f0;
-    --checker-b: #f1f5f9;
-    --shadow-float: 0 16px 40px -10px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --text-secondary: #334155;
+    --text-muted: #52627a;
+    --text-on-brand: #ffffff;
+
+    --brand: #6d28d9;
+    --brand-solid: #7c3aed;
+    --brand-hover: #5b21b6;
+    --accent: #0e7490;
+    --accent-solid: #0891b2;
+    --accent-hover: #06b6d4;
+    --success: #059669;
+    --success-soft: rgba(16, 185, 129, 0.12);
+    --warning: #b45309;
+    --warning-soft: rgba(245, 158, 11, 0.14);
+    --danger: #e11d48;
+    --danger-soft: rgba(225, 29, 72, 0.10);
+    --ring: #7c3aed;
+
+    --checker-a: #dde2ec;
+    --checker-b: #edf0f5;
+
+    --scrim: rgba(15, 23, 42, 0.42);
+    --shadow-float: 0 18px 44px -14px rgba(15, 23, 42, 0.20), 0 0 0 1px rgba(15, 23, 42, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    --shadow-modal: 0 28px 64px -16px rgba(15, 23, 42, 0.26), 0 0 0 1px rgba(15, 23, 42, 0.10);
+    --shadow-image: 0 20px 52px -18px rgba(15, 23, 42, 0.26);
   }
 
   * {
     box-sizing: border-box;
+  }
+
+  /* 严格遵循 WCAG 2.2 可见键盘焦点环：鼠标点击纯净无框，键盘 Tab 清晰高亮 */
+  :focus {
     outline: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 
   html,
@@ -53,25 +143,102 @@
     padding: 0;
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    font-family: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    font-family: var(--font-sans);
     font-size: 13px;
     line-height: 1.45;
   }
 }
 
-/* 高级毛玻璃容器 */
+/* ===== 光学毛玻璃与语义表面类（亮暗双主题全自动一致） ===== */
 .glass-surface {
   background: var(--bg-elevated);
-  backdrop-filter: blur(22px) saturate(140%);
-  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
   box-shadow: var(--shadow-float);
+}
+
+.glass-modal {
+  background: var(--bg-elevated);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  box-shadow: var(--shadow-modal);
+  border: 1px solid var(--border-strong);
 }
 
 .glass-panel {
   background: var(--bg-panel);
-  backdrop-filter: blur(24px) saturate(135%);
-  -webkit-backdrop-filter: blur(24px) saturate(135%);
+  backdrop-filter: blur(24px) saturate(145%);
+  -webkit-backdrop-filter: blur(24px) saturate(145%);
   border-left: 1px solid var(--border-subtle);
+}
+
+.surface-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--inner-highlight);
+}
+
+.interactive-item {
+  transition: background-color var(--dur-fast) var(--ease-standard),
+    border-color var(--dur-fast) var(--ease-standard),
+    color var(--dur-fast) var(--ease-standard),
+    opacity var(--dur-fast) var(--ease-standard);
+  cursor: pointer;
+}
+
+.interactive-item:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.interactive-item:active:not(:disabled) {
+  background-color: var(--bg-pressed);
+}
+
+/* 品牌主渐变 CTA 按钮（Editor Violet → Filter Cyan） */
+.btn-brand {
+  background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 48%, #0891b2 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 22px -8px rgba(124, 58, 237, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  transition: filter var(--dur-fast) ease, box-shadow var(--dur-fast) ease, opacity var(--dur-fast) ease;
+  cursor: pointer;
+}
+
+.btn-brand:hover:not(:disabled) {
+  filter: brightness(1.09);
+  box-shadow: 0 10px 26px -8px rgba(8, 145, 178, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+
+.btn-brand:active:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.btn-brand:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* 次级描边按钮 */
+.btn-secondary {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  transition: background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+  cursor: pointer;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-accent);
+}
+
+.btn-secondary:active:not(:disabled) {
+  background: var(--bg-pressed);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 
 /* 透明图像精致棋盘格背景 */
@@ -86,7 +253,7 @@
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 
-/* 极简细滚动条 */
+/* 极简微细滚动条 */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -97,15 +264,15 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: var(--border-strong);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  background: var(--text-muted);
 }
 
-/* 现代精修风格滑块 */
+/* 现代暗房精密滑块 */
 input[type="range"].studio-slider {
   -webkit-appearance: none;
   appearance: none;
@@ -122,33 +289,122 @@ input[type="range"].studio-slider::-webkit-slider-thumb {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--accent);
+  background: linear-gradient(135deg, #8b5cf6, #06b6d4);
   border: 2px solid #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-  transition: transform 120ms ease, background-color 120ms ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.42);
+  transition: transform 130ms var(--ease-out-expo), box-shadow 130ms ease;
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
-  background: var(--accent-hover);
+  transform: scale(1.16);
+  box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.25), 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
-/* 防止图片被浏览器默认拖拽 Ghost 干扰 */
+/* 精密数字输入框 */
+.studio-input {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+
+.studio-input:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.18);
+  outline: none;
+}
+
+/* 键盘微标样式 */
+.kbd-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  box-shadow: 0 1px 0 var(--border-subtle);
+}
+
+/* 防止浏览器原生拖拽图片残影 */
 img {
   -webkit-user-drag: none;
   user-select: none;
 }
 
-/* 加载微动效 */
-@keyframes pulse-glow {
-  0%, 100% {
-    opacity: 0.45;
+/* ===== 共享微动效关键帧（遵循 enter 220ms / exit 140ms） ===== */
+@keyframes panel-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
   }
-  50% {
-    opacity: 0.95;
+  to {
+    opacity: 1;
+    transform: translateX(0);
   }
 }
 
-.animate-pulse-glow {
-  animation: pulse-glow 1.8s ease-in-out infinite;
+@keyframes modal-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes toast-drop-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes hud-fade {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.animate-panel-in {
+  animation: panel-slide-in 220ms var(--ease-out-expo) both;
+}
+
+.animate-modal-in {
+  animation: modal-pop-in 200ms var(--ease-out-expo) both;
+}
+
+.animate-toast-in {
+  animation: toast-drop-in 200ms var(--ease-out-expo) both;
+}
+
+.animate-hud-in {
+  animation: hud-fade 150ms var(--ease-out-expo) both;
+}
+
+/* 严格遵循 prefers-reduced-motion：开启减动效时即时呈现最终态 */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

@@ -1,9 +1,8 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { ArrowLeftRight, Check, Mouse, X, ZoomIn } from "lucide-react";
 import type { WheelBehavior } from "../types";
 
 interface WheelModeModalProps {
-  /** 是否为首次使用滚轮触发的引导询问 */
   isFirstTime: boolean;
   currentMode: WheelBehavior | null;
   onSelect: (mode: WheelBehavior) => void;
@@ -12,7 +11,7 @@ interface WheelModeModalProps {
 
 /**
  * 鼠标滚轮行为偏好选择弹窗
- * 首次在画布滚动鼠标滚轮时自动询问，记住用户选择；后续也可通过标题栏按钮随时更改
+ * 首次在画布滚动鼠标滚轮时自动询问并持久化记住；完整无障碍 dialog 语义与自动聚焦
  */
 export const WheelModeModal: React.FC<WheelModeModalProps> = ({
   isFirstTime,
@@ -20,9 +19,15 @@ export const WheelModeModal: React.FC<WheelModeModalProps> = ({
   onSelect,
   onClose,
 }) => {
+  const firstOptionRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    firstOptionRef.current?.focus();
+  }, []);
+
   const options: {
     id: WheelBehavior;
-    icon: React.FC<{ className?: string }>;
+    icon: React.FC<{ className?: string; strokeWidth?: number }>;
     title: string;
     subtitle: string;
     hint: string;
@@ -46,29 +51,34 @@ export const WheelModeModal: React.FC<WheelModeModalProps> = ({
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4"
+      role="presentation"
+      className="fixed inset-0 z-50 backdrop-blur-sm flex items-center justify-center p-4"
+      style={{ background: "var(--scrim)" }}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="wheel-mode-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[440px] rounded-2xl glass-surface border overflow-hidden"
-        style={{ borderColor: "var(--border-strong)" }}
+        className="w-full max-w-[448px] rounded-2xl glass-modal overflow-hidden animate-modal-in"
       >
-        {/* 头部 */}
         <div
           className="px-5 py-3.5 flex items-center justify-between border-b"
           style={{ borderColor: "var(--border-subtle)" }}
         >
           <div className="flex items-center gap-2">
-            <Mouse className="w-4 h-4 text-sky-400" />
-            <span className="font-semibold text-[13.5px]">
+            <Mouse className="w-4 h-4" style={{ color: "var(--accent)" }} strokeWidth={1.85} aria-hidden="true" />
+            <h2 id="wheel-mode-modal-title" className="font-semibold text-[13.5px] m-0">
               {isFirstTime ? "选择你的鼠标滚轮习惯" : "鼠标滚轮行为设置"}
-            </span>
+            </h2>
           </div>
           <button
             onClick={onClose}
-            className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-white/10 cursor-pointer"
+            aria-label="关闭滚轮设置弹窗"
+            className="w-7 h-7 rounded-lg flex items-center justify-center interactive-item"
+            style={{ color: "var(--text-secondary)" }}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -80,38 +90,56 @@ export const WheelModeModal: React.FC<WheelModeModalProps> = ({
           </p>
 
           <div className="space-y-2.5">
-            {options.map(({ id, icon: Icon, title, subtitle, hint }) => {
+            {options.map(({ id, icon: Icon, title, subtitle, hint }, idx) => {
               const selected = currentMode === id;
               return (
                 <button
                   key={id}
+                  ref={idx === 0 ? firstOptionRef : undefined}
                   onClick={() => onSelect(id)}
-                  className={`w-full text-left p-3.5 rounded-xl border transition-all cursor-pointer flex items-start gap-3 group ${
-                    selected
-                      ? "bg-sky-500/15 border-sky-400/60 ring-1 ring-sky-400/30"
-                      : "hover:bg-white/8 hover:border-sky-400/40"
+                  aria-pressed={selected}
+                  className={`w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer flex items-start gap-3 ${
+                    !selected ? "interactive-item" : ""
                   }`}
-                  style={{
-                    borderColor: selected ? undefined : "var(--border-strong)",
-                    background: selected ? undefined : "var(--bg-canvas)",
-                  }}
+                  style={
+                    selected
+                      ? {
+                          background: "var(--bg-active)",
+                          borderColor: "var(--border-accent)",
+                          boxShadow: "inset 0 0 0 1px var(--border-accent)",
+                        }
+                      : {
+                          background: "var(--bg-canvas)",
+                          borderColor: "var(--border-strong)",
+                        }
+                  }
                 >
                   <div
-                    className={`w-9 h-9 rounded-xl shrink-0 flex items-center justify-center transition-colors ${
+                    className="w-9 h-9 rounded-xl shrink-0 flex items-center justify-center"
+                    style={
                       selected
-                        ? "bg-sky-500 text-white shadow"
-                        : "bg-sky-500/12 text-sky-400 group-hover:bg-sky-500/20"
-                    }`}
+                        ? {
+                            background: "linear-gradient(135deg, #7c3aed, #0891b2)",
+                            color: "#ffffff",
+                          }
+                        : {
+                            background: "var(--bg-accent-soft)",
+                            color: "var(--accent)",
+                          }
+                    }
                   >
-                    <Icon className="w-4.5 h-4.5" />
+                    <Icon className="w-4 h-4" strokeWidth={1.85} aria-hidden="true" />
                   </div>
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[13px] font-semibold">{title}</span>
                       {selected && (
-                        <span className="inline-flex items-center gap-0.5 text-[10.5px] font-medium text-sky-400">
-                          <Check className="w-3 h-3" />
+                        <span
+                          className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold"
+                          style={{ color: "var(--brand)" }}
+                        >
+                          <Check className="w-3 h-3" aria-hidden="true" />
                           当前使用
                         </span>
                       )}
@@ -123,11 +151,8 @@ export const WheelModeModal: React.FC<WheelModeModalProps> = ({
                       {subtitle}
                     </div>
                     <div
-                      className="text-[10.5px] mt-1.5 px-2 py-0.5 rounded-md inline-block"
-                      style={{
-                        background: "var(--bg-hover)",
-                        color: "var(--text-muted)",
-                      }}
+                      className="text-[10.5px] mt-1.5 px-2 py-0.5 rounded-md inline-block surface-card"
+                      style={{ color: "var(--text-muted)" }}
                     >
                       {hint}
                     </div>

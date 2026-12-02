@@ -1,6 +1,6 @@
 [package]
 name = "picview"
-version = "1.0.0"
+version = "1.1.0"
 description = "PicView — 轻量化低内存高性能现代看图与基础精修软件"
 authors = ["PicView"]
 edition = "2021"

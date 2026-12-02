@@ -26,7 +26,7 @@ const FORMAT_OPTIONS: {
   { id: "ico", label: "ICO", tag: "桌面图标", supportsQuality: false },
 ];
 
-/** 格式转换与压缩体积预估导出面板 */
+/** 格式转换与实时压缩率估算导出面板 */
 export const ExportPanel: React.FC<ExportPanelProps> = ({
   doc,
   onExportSaveAs,
@@ -54,7 +54,6 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
 
   const selectedMeta = FORMAT_OPTIONS.find((f) => f.id === format)!;
 
-  // 防抖测算目标格式与质量下的真实编码体积
   useEffect(() => {
     let cancelled = false;
     setEstimating(true);
@@ -76,23 +75,37 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   }, [format, quality, doc.revision, doc.path]);
 
   const savedPercent = estimate ? 100 - estimate.ratioPercent : 0;
+  const barPercent = estimate ? Math.min(100, Math.max(4, estimate.ratioPercent)) : 0;
 
   return (
-    <aside className="w-[310px] shrink-0 glass-panel flex flex-col h-full z-20">
-      <div className="h-11 px-4 flex items-center justify-between border-b shrink-0" style={{ borderColor: "var(--border-subtle)" }}>
-        <div className="flex items-center gap-2 font-medium text-xs">
-          <FileOutput className="w-4 h-4 text-sky-400" />
+    <aside
+      aria-label="格式转换与导出面板"
+      className="w-[316px] shrink-0 glass-panel flex flex-col h-full z-20 animate-panel-in"
+    >
+      <div
+        className="h-11 px-4 flex items-center justify-between border-b shrink-0"
+        style={{ borderColor: "var(--border-subtle)" }}
+      >
+        <div className="flex items-center gap-2 font-semibold text-xs">
+          <FileOutput className="w-4 h-4" style={{ color: "var(--accent)" }} strokeWidth={1.8} aria-hidden="true" />
           <span>格式转换与导出</span>
         </div>
-        <button onClick={onClose} className="w-6 h-6 rounded-md flex items-center justify-center hover:bg-white/10 cursor-pointer">
-          <X className="w-3.5 h-3.5" />
+        <button
+          onClick={onClose}
+          aria-label="关闭导出面板"
+          className="w-7 h-7 rounded-lg flex items-center justify-center interactive-item"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-5">
-        {/* 目标格式网格 */}
         <section className="space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>
+          <div
+            className="text-[11px] font-semibold uppercase tracking-wider"
+            style={{ color: "var(--text-secondary)" }}
+          >
             导出格式
           </div>
           <div className="grid grid-cols-2 gap-1.5">
@@ -105,13 +118,24 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
                     setFormat(opt.id);
                     setConfirmOverwrite(false);
                   }}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    active ? "bg-sky-500/18 border-sky-400/50" : "hover:bg-white/8"
+                  aria-pressed={active}
+                  className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                    !active ? "interactive-item" : ""
                   }`}
-                  style={{ borderColor: active ? undefined : "var(--border-subtle)" }}
+                  style={
+                    active
+                      ? {
+                          background: "var(--bg-active)",
+                          borderColor: "var(--border-accent)",
+                        }
+                      : {
+                          background: "var(--bg-surface)",
+                          borderColor: "var(--border-subtle)",
+                        }
+                  }
                 >
                   <div className="text-xs font-semibold">{opt.label}</div>
-                  <div className="text-[10px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                  <div className="text-[10.5px] mt-0.5" style={{ color: "var(--text-muted)" }}>
                     {opt.tag}
                   </div>
                 </button>
@@ -120,22 +144,27 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           </div>
         </section>
 
-        {/* 画质滑块 */}
         {selectedMeta.supportsQuality && (
           <section className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium">压缩质量</span>
-              <span className="font-mono font-semibold text-sky-400 tabular-nums">{quality}%</span>
+              <span
+                className="font-mono font-semibold tabular-nums"
+                style={{ color: "var(--accent)" }}
+              >
+                {quality}%
+              </span>
             </div>
             <input
               type="range"
+              aria-label="导出图像压缩质量"
               min={20}
               max={100}
               value={quality}
               onChange={(e) => setQuality(parseInt(e.target.value, 10))}
               className="studio-slider"
             />
-            <div className="flex justify-between text-[10px]" style={{ color: "var(--text-muted)" }}>
+            <div className="flex justify-between text-[10.5px]" style={{ color: "var(--text-muted)" }}>
               <span>更小体积</span>
               <span>均衡推荐 (85-92)</span>
               <span>极高画质</span>
@@ -143,20 +172,21 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           </section>
         )}
 
-        {/* 实时体积预估卡 */}
+        {/* 实时体积预估与压缩比可视化条 */}
         <section
-          className="rounded-xl p-3 border space-y-2"
+          className="rounded-xl p-3.5 border space-y-2.5"
           style={{ borderColor: "var(--border-subtle)", background: "var(--bg-canvas)" }}
         >
           <div className="flex items-center justify-between text-[11px]">
             <span style={{ color: "var(--text-muted)" }}>预估导出体积</span>
             {estimating ? (
-              <span className="text-sky-400 animate-pulse">测算中…</span>
+              <span className="font-medium animate-pulse" style={{ color: "var(--accent)" }}>
+                测算中…
+              </span>
             ) : estimate ? (
               <span
-                className={`font-medium ${
-                  savedPercent >= 0 ? "text-emerald-400" : "text-amber-400"
-                }`}
+                className="font-semibold"
+                style={{ color: savedPercent >= 0 ? "var(--success)" : "var(--warning)" }}
               >
                 {savedPercent >= 0
                   ? `节省 ${savedPercent.toFixed(1)}%`
@@ -169,14 +199,34 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
               原文件 {formatBytes(doc.fileSize)}
             </span>
-            <span className="text-sm font-mono font-semibold text-sky-400 tabular-nums">
+            <span
+              className="text-sm font-mono font-semibold tabular-nums"
+              style={{ color: "var(--accent)" }}
+            >
               {estimate ? formatBytes(estimate.estimatedBytes) : "—"}
             </span>
           </div>
 
-          <div className="text-[10.5px] tabular-nums" style={{ color: "var(--text-muted)" }}>
+          {/* 体积占比可视化指示条 */}
+          <div
+            className="h-1.5 rounded-full overflow-hidden"
+            style={{ background: "var(--bg-hover)" }}
+          >
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${barPercent}%`,
+                background:
+                  savedPercent >= 0
+                    ? "linear-gradient(90deg, #10b981, #06b6d4)"
+                    : "linear-gradient(90deg, #f59e0b, #fb7185)",
+              }}
+            />
+          </div>
+
+          <div className="text-[10.5px] font-mono tabular-nums" style={{ color: "var(--text-muted)" }}>
             导出分辨率：{doc.width} × {doc.height} px
-            {format === "ico" && "（自动适配 ≤256px 图标）"}
+            {format === "ico" && "（自动适配 ≤256px）"}
           </div>
         </section>
 
@@ -184,38 +234,44 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         <section className="space-y-2">
           <button
             onClick={() => onExportSaveAs(format, quality)}
-            className="w-full py-2.5 rounded-xl text-xs font-medium text-white bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 shadow cursor-pointer flex items-center justify-center gap-1.5"
+            className="w-full py-2.5 rounded-xl text-xs font-semibold btn-brand flex items-center justify-center gap-1.5"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-4 h-4" aria-hidden="true" />
             <span>另存为 {selectedMeta.label}…</span>
           </button>
 
           <button
             onClick={() => onExportQuickCopy(format, quality)}
-            className="w-full py-2 rounded-xl text-xs font-medium border hover:bg-white/10 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-            style={{ borderColor: "var(--border-strong)" }}
+            className="w-full py-2 rounded-xl text-xs font-medium btn-secondary flex items-center justify-center gap-1.5"
           >
-            <FolderDown className="w-3.5 h-3.5 text-sky-400" />
+            <FolderDown className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} aria-hidden="true" />
             <span>快速导出副本到同目录</span>
           </button>
 
           {!confirmOverwrite ? (
             <button
               onClick={() => setConfirmOverwrite(true)}
-              className="w-full py-2 rounded-xl text-xs font-medium text-amber-400/90 hover:bg-amber-500/10 transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              className="w-full py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer flex items-center justify-center gap-1.5 interactive-item"
+              style={{ color: "var(--warning)" }}
             >
-              <Save className="w-3.5 h-3.5" />
+              <Save className="w-3.5 h-3.5" aria-hidden="true" />
               <span>覆盖保存原文件</span>
             </button>
           ) : (
-            <div className="p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 space-y-2">
-              <div className="text-[11px] text-amber-300">
-                确认直接覆盖原文件吗？此操作不可通过 Ctrl+Z 撤销。
+            <div
+              className="p-3 rounded-xl border space-y-2.5"
+              style={{
+                borderColor: "var(--warning)",
+                background: "var(--warning-soft)",
+              }}
+            >
+              <div className="text-[11px] leading-relaxed font-medium" style={{ color: "var(--warning)" }}>
+                确认直接覆盖原文件吗？此操作将替换磁盘文件，不可通过 Ctrl+Z 撤销。
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   onClick={() => setConfirmOverwrite(false)}
-                  className="py-1.5 rounded-lg text-[11px] bg-white/10 hover:bg-white/15 cursor-pointer"
+                  className="py-1.5 rounded-lg text-[11px] font-medium btn-secondary"
                 >
                   取消
                 </button>
@@ -224,7 +280,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
                     setConfirmOverwrite(false);
                     onOverwriteOriginal(format, quality);
                   }}
-                  className="py-1.5 rounded-lg text-[11px] font-medium bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"
+                  className="py-1.5 rounded-lg text-[11px] font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors cursor-pointer"
                 >
                   确认覆盖
                 </button>

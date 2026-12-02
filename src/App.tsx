@@ -29,8 +29,10 @@ import { EnhancePanel } from "./components/EnhancePanel";
 import { ExportPanel } from "./components/ExportPanel";
 import { DefaultAppModal } from "./components/DefaultAppModal";
 import { WheelModeModal } from "./components/WheelModeModal";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 
 const WHEEL_MODE_STORAGE_KEY = "picview.wheelMode";
+const THEME_STORAGE_KEY = "picview.theme";
 
 function loadSavedWheelBehavior(): WheelBehavior | null {
   try {
@@ -40,6 +42,16 @@ function loadSavedWheelBehavior(): WheelBehavior | null {
     // 忽略存储不可用情况
   }
   return null;
+}
+
+function loadSavedTheme(): ThemeMode {
+  try {
+    const val = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (val === "light" || val === "dark") return val;
+  } catch {
+    // 忽略存储不可用情况
+  }
+  return "dark";
 }
 
 const IMAGE_FILTER_EXTS = [
@@ -103,14 +115,15 @@ function fitCropToAspect(
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<ThemeMode>("dark");
+  const [theme, setTheme] = useState<ThemeMode>(loadSavedTheme);
   const [doc, setDoc] = useState<ImageDocument | null>(null);
   const [items, setItems] = useState<FolderItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
 
-  // 视口变换状态
+  // 视口变换状态 + 缩放 HUD 触发计数
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [zoomHudTick, setZoomHudTick] = useState(0);
   const stageContainerRef = useRef<HTMLDivElement>(null);
 
   // 界面面板与交互状态
@@ -126,7 +139,7 @@ export default function App() {
   const [cropAspect, setCropAspect] = useState<AspectRatioPreset>("free");
   const [previewRotateAngle, setPreviewRotateAngle] = useState(0);
 
-  // 信息面板 & AI & 默认应用状态
+  // 信息面板 & AI & 默认应用 & 快捷键弹窗状态
   const [exifInfo, setExifInfo] = useState<ImageExifInfo | null>(null);
   const [exifLoading, setExifLoading] = useState(false);
   const [aiStatus, setAiStatus] = useState<AiEngineStatus | null>(null);
@@ -134,6 +147,7 @@ export default function App() {
   const [defaultAppOpen, setDefaultAppOpen] = useState(false);
   const [defaultAppStatus, setDefaultAppStatus] = useState<FileAssocStatus | null>(null);
   const [defaultAppBusy, setDefaultAppBusy] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   // 鼠标滚轮行为偏好（首次未设置时为 null，首次滚轮触发询问弹窗）
   const [wheelBehavior, setWheelBehavior] = useState<WheelBehavior | null>(loadSavedWheelBehavior);
@@ -148,7 +162,7 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
 
-  // 应用亮暗主题到 html 根节点
+  // 应用并持久化亮暗双主题
   useEffect(() => {
     const root = document.documentElement;
     if (theme === "light") {
@@ -158,10 +172,14 @@ export default function App() {
       root.classList.add("dark");
       root.classList.remove("light");
     }
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // 忽略存储异常
+    }
   }, [theme]);
 
-  // 计算适应窗口的最佳缩放比例（小图最高 100%，大图留出优雅呼吸边距）
-  const fitImageToViewport = useCallback((imgW: number, imgH: number) => {
+  const fitImageToViewport = useCallback((imgW: number, imgH: number, triggerHud = false) => {
     const el = stageContainerRef.current;
     const availW = Math.max(320, (el?.clientWidth ?? window.innerWidth) - 56);
     const availH = Math.max(240, (el?.clientHeight ?? window.innerHeight - 120) - 96);
@@ -170,9 +188,9 @@ export default function App() {
     const fit = Math.min(1, scaleX, scaleY);
     setZoom(Math.max(0.05, fit));
     setPan({ x: 0, y: 0 });
+    if (triggerHud) setZoomHudTick((t) => t + 1);
   }, []);
 
-  // 每次文档尺寸变更时同步初始化裁剪框
   const syncDocument = useCallback(
     (nextDoc: ImageDocument, refit = false) => {
       setDoc(nextDoc);
@@ -186,7 +204,6 @@ export default function App() {
     [fitImageToViewport]
   );
 
-  // 打开文件或目录
   const openLocalPath = useCallback(
     async (path: string) => {
       try {
@@ -205,7 +222,6 @@ export default function App() {
     [syncDocument, showToast]
   );
 
-  // 切换目录中的下一张/指定索引图片
   const selectByIndex = useCallback(
     async (idx: number) => {
       if (idx < 0 || idx >= items.length || idx === currentIndex) return;
@@ -221,7 +237,6 @@ export default function App() {
     [items.length, currentIndex, syncDocument, showToast]
   );
 
-  // 启动时检测命令行传入的图片参数 + 预检 AI 引擎状态
   useEffect(() => {
     api
       .getStartupPath()
@@ -241,7 +256,6 @@ export default function App() {
       .catch(() => {});
   }, [openLocalPath]);
 
-  // 监听操作系统原生文件/文件夹拖放事件
   useEffect(() => {
     const unlistenPromise = getCurrentWindow().onDragDropEvent((event) => {
       if (event.payload.type === "enter" || event.payload.type === "over") {
@@ -261,7 +275,6 @@ export default function App() {
     };
   }, [openLocalPath]);
 
-  // 展开信息面板时按需加载 EXIF 与直方图（默认浏览不额外计算，保持低开销）
   useEffect(() => {
     if (activeTab !== "info" || !doc) return;
     let cancelled = false;
@@ -280,7 +293,6 @@ export default function App() {
     };
   }, [activeTab, doc?.path, doc?.revision]);
 
-  // 打开系统文件选择器
   const handleOpenFileDialog = useCallback(async () => {
     const selected = await openDialog({
       multiple: false,
@@ -292,7 +304,6 @@ export default function App() {
     }
   }, [openLocalPath]);
 
-  // 打开系统文件夹选择器
   const handleOpenFolderDialog = useCallback(async () => {
     const selected = await openDialog({
       directory: true,
@@ -304,22 +315,22 @@ export default function App() {
     }
   }, [openLocalPath]);
 
-  // 缩放辅助
   const stepZoom = useCallback((factor: number) => {
     setZoom((z) => Math.min(32, Math.max(0.05, z * factor)));
+    setZoomHudTick((t) => t + 1);
   }, []);
 
   const toggleActualOrFit = useCallback(() => {
     if (!doc) return;
     if (Math.abs(zoom - 1) < 0.04) {
-      fitImageToViewport(doc.width, doc.height);
+      fitImageToViewport(doc.width, doc.height, true);
     } else {
       setZoom(1);
       setPan({ x: 0, y: 0 });
+      setZoomHudTick((t) => t + 1);
     }
   }, [doc, zoom, fitImageToViewport]);
 
-  // 全屏切换
   const toggleFullscreen = useCallback(async () => {
     try {
       const win = getCurrentWindow();
@@ -540,7 +551,6 @@ export default function App() {
         setBusyMessage("正在覆盖保存原文件…");
         const res = await api.exportImage(doc.path, format, quality);
         showToast(`已覆盖保存 (${formatBytes(res.savedBytes)})`, "success");
-        // 重新加载元数据以刷新文件体积与脏标记
         const refreshed = await api.openPath(doc.path);
         setItems(refreshed.items);
         setCurrentIndex(refreshed.currentIndex);
@@ -565,6 +575,10 @@ export default function App() {
           target.isContentEditable);
 
       if (e.key === "Escape") {
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+          return;
+        }
         if (wheelModalOpen) {
           setWheelModalOpen(false);
           return;
@@ -573,6 +587,12 @@ export default function App() {
           setDefaultAppOpen(false);
           return;
         }
+      }
+
+      if (!isInput && (e.key === "?" || (e.shiftKey && e.key === "/"))) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
       }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
@@ -629,12 +649,13 @@ export default function App() {
           break;
         case "0":
           e.preventDefault();
-          fitImageToViewport(doc.width, doc.height);
+          fitImageToViewport(doc.width, doc.height, true);
           break;
         case "1":
           e.preventDefault();
           setZoom(1);
           setPan({ x: 0, y: 0 });
+          setZoomHudTick((t) => t + 1);
           break;
         case "l":
         case "L":
@@ -673,11 +694,7 @@ export default function App() {
           toggleFullscreen();
           break;
         case "Escape":
-          if (wheelModalOpen) {
-            setWheelModalOpen(false);
-          } else if (defaultAppOpen) {
-            setDefaultAppOpen(false);
-          } else if (doc.hasComparePreview) {
+          if (doc.hasComparePreview) {
             handleDiscardCompare();
           } else if (activeTab !== "none") {
             setActiveTab("none");
@@ -697,6 +714,7 @@ export default function App() {
     items.length,
     activeTab,
     isFullscreen,
+    shortcutsOpen,
     wheelModalOpen,
     defaultAppOpen,
     handleOpenFileDialog,
@@ -797,7 +815,7 @@ export default function App() {
       className="w-screen h-screen flex flex-col overflow-hidden relative"
       style={{ background: "var(--bg-canvas)", color: "var(--text-primary)" }}
     >
-      {/* 自定义 36px 极简毛玻璃标题栏（全屏时自动隐藏以获得纯粹观感） */}
+      {/* 自定义 38px 极简光学标题栏 */}
       {!isFullscreen && (
         <TitleBar
           doc={doc}
@@ -811,11 +829,12 @@ export default function App() {
           onOpenFile={handleOpenFileDialog}
           onOpenDefaultApp={handleOpenDefaultAppModal}
           onOpenWheelSettings={handleOpenWheelSettings}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
           onResetZoom={toggleActualOrFit}
         />
       )}
 
-      {/* 主体区域：画布 + 按需滑出右侧工作台 */}
+      {/* 主体区域：画布 + 按需滑出右侧精修工作台 */}
       <div className="flex-1 flex min-h-0 relative">
         <div ref={stageContainerRef} className="flex-1 flex flex-col min-w-0 relative">
           {!doc ? (
@@ -839,9 +858,10 @@ export default function App() {
                 onZoomChange={(nextZ, nextP) => {
                   setZoom(nextZ);
                   if (nextP) setPan(nextP);
+                  setZoomHudTick((t) => t + 1);
                 }}
                 onPanChange={setPan}
-                onFitRequest={() => fitImageToViewport(doc.width, doc.height)}
+                onFitRequest={() => fitImageToViewport(doc.width, doc.height, true)}
                 onToggleActualSize={toggleActualOrFit}
                 cropActive={activeTab === "crop"}
                 cropRect={cropRect}
@@ -854,9 +874,10 @@ export default function App() {
                 busyMessage={busyMessage}
                 wheelBehavior={wheelBehavior}
                 onFirstWheel={handleFirstWheel}
+                zoomHudTick={zoomHudTick}
               />
 
-              {/* 底部悬浮毛玻璃胶囊工具栏 */}
+              {/* 底部悬浮光学玻璃工具 Dock */}
               <FloatingDock
                 doc={doc}
                 activeTab={activeTab}
@@ -870,7 +891,7 @@ export default function App() {
                 onToggleFullscreen={toggleFullscreen}
                 onZoomIn={() => stepZoom(1.25)}
                 onZoomOut={() => stepZoom(1 / 1.25)}
-                onFitWindow={() => fitImageToViewport(doc.width, doc.height)}
+                onFitWindow={() => fitImageToViewport(doc.width, doc.height, true)}
                 onRotateLeft={() => handleRotate90(false)}
                 onRotateRight={() => handleRotate90(true)}
                 onFlipH={() => handleFlip(true)}
@@ -882,10 +903,19 @@ export default function App() {
             </>
           )}
 
-          {/* 拖拽覆盖提示框（已有图片时同样可随时拖入新图片） */}
+          {/* 拖拽覆盖提示框 */}
           {doc && isDraggingFile && (
-            <div className="absolute inset-3 rounded-2xl border-2 border-dashed border-sky-400 bg-sky-500/12 backdrop-blur-sm flex items-center justify-center z-50 pointer-events-none">
-              <div className="glass-surface px-6 py-3 rounded-2xl text-sm font-medium text-sky-300">
+            <div
+              className="absolute inset-3 rounded-2xl border-2 border-dashed backdrop-blur-sm flex items-center justify-center z-50 pointer-events-none"
+              style={{
+                borderColor: "var(--brand)",
+                background: "var(--bg-active)",
+              }}
+            >
+              <div
+                className="glass-modal px-6 py-3 rounded-2xl text-sm font-semibold"
+                style={{ color: "var(--text-primary)" }}
+              >
                 松开鼠标即可打开新图片
               </div>
             </div>
@@ -962,6 +992,9 @@ export default function App() {
         <Filmstrip items={items} currentIndex={currentIndex} onSelect={selectByIndex} />
       )}
 
+      {/* 快捷键速查模态弹窗 */}
+      {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
+
       {/* 鼠标滚轮行为偏好选择弹窗（首次滚轮自动弹出） */}
       {wheelModalOpen && (
         <WheelModeModal
@@ -984,16 +1017,26 @@ export default function App() {
         />
       )}
 
-      {/* 顶部悬浮轻提示 Toast */}
+      {/* 顶部悬浮语义轻提示 Toast */}
       {toast && (
         <div
-          className={`fixed top-12 left-1/2 -translate-x-1/2 px-4 py-2 rounded-xl text-xs font-medium shadow-xl z-50 glass-surface border ${
-            toast.tone === "error"
-              ? "text-rose-300 border-rose-500/40"
-              : toast.tone === "success"
-              ? "text-emerald-300 border-emerald-500/40"
-              : "text-sky-200 border-sky-400/30"
-          }`}
+          role="status"
+          aria-live="polite"
+          className="fixed top-12 left-1/2 px-4 py-2 rounded-xl text-xs font-medium z-50 glass-modal animate-toast-in"
+          style={{
+            borderColor:
+              toast.tone === "error"
+                ? "var(--danger)"
+                : toast.tone === "success"
+                ? "var(--success)"
+                : "var(--border-accent)",
+            color:
+              toast.tone === "error"
+                ? "var(--danger)"
+                : toast.tone === "success"
+                ? "var(--success)"
+                : "var(--text-primary)",
+          }}
         >
           {toast.text}
         </div>

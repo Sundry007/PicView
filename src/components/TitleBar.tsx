@@ -1,16 +1,16 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Aperture,
+  Check,
   FolderOpen,
   Keyboard,
   Maximize2,
   Minimize2,
   Minus,
-  Moon,
   Mouse,
+  Palette,
   ShieldCheck,
-  Sun,
   X,
 } from "lucide-react";
 import type { ImageDocument, ThemeMode, WheelBehavior } from "../types";
@@ -22,9 +22,13 @@ interface TitleBarProps {
   totalCount: number;
   zoomPercent: number;
   theme: ThemeMode;
+  showMatrixBackdrop: boolean;
+  showPixelPets: boolean;
   defaultAppRegistered: boolean;
   wheelBehavior: WheelBehavior | null;
-  onToggleTheme: () => void;
+  onSelectTheme: (theme: ThemeMode) => void;
+  onToggleMatrix: () => void;
+  onTogglePixelPets: () => void;
   onOpenFile: () => void;
   onOpenDefaultApp: () => void;
   onOpenWheelSettings: () => void;
@@ -32,9 +36,35 @@ interface TitleBarProps {
   onResetZoom: () => void;
 }
 
+const THEME_OPTIONS: {
+  id: ThemeMode;
+  name: string;
+  desc: string;
+  swatches: [string, string, string];
+}[] = [
+  {
+    id: "antigravity",
+    name: "Antigravity 暗夜极光",
+    desc: "极客炭黑 · 三色极光地平线 · 矩阵微纹",
+    swatches: ["#07080a", "#34d399", "#fb923c"],
+  },
+  {
+    id: "dark",
+    name: "OLED 紫青暗房",
+    desc: "专业精修紫 × 光学青蓝 · 深邃高对比",
+    swatches: ["#08090d", "#8b5cf6", "#22d3ee"],
+  },
+  {
+    id: "light",
+    name: "浅色工作室",
+    desc: "柔和灰白画布 · 日间明亮高可读",
+    swatches: ["#edf0f5", "#6d28d9", "#0891b2"],
+  },
+];
+
 /**
- * 38px 极简现代无边框自定义标题栏
- * 严格语义 Token 驱动，亮/暗双主题对比度对等，所有图标控件均含可访问标签
+ * 38px Antigravity 风格极简无边框标题栏
+ * 特色：左侧目录/文件名面包屑、中央深炭微药丸状态胶囊、右侧三皮肤与氛围微调菜单
  */
 export const TitleBar: React.FC<TitleBarProps> = ({
   doc,
@@ -42,9 +72,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   totalCount,
   zoomPercent,
   theme,
+  showMatrixBackdrop,
+  showPixelPets,
   defaultAppRegistered,
   wheelBehavior,
-  onToggleTheme,
+  onSelectTheme,
+  onToggleMatrix,
+  onTogglePixelPets,
   onOpenFile,
   onOpenDefaultApp,
   onOpenWheelSettings,
@@ -52,6 +86,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onResetZoom,
 }) => {
   const [isMaximized, setIsMaximized] = useState(false);
+  const [skinMenuOpen, setSkinMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const win = getCurrentWindow();
@@ -68,9 +104,28 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     };
   }, []);
 
+  // 点击外部自动收起皮肤菜单
+  useEffect(() => {
+    if (!skinMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setSkinMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSkinMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [skinMenuOpen]);
+
   const handleDragMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
-    if ((e.target as HTMLElement).closest("button")) return;
+    if ((e.target as HTMLElement).closest("button, [data-no-drag='true']")) return;
     if (e.detail === 2) {
       getCurrentWindow().toggleMaximize().catch(() => {});
     } else {
@@ -78,47 +133,68 @@ export const TitleBar: React.FC<TitleBarProps> = ({
     }
   };
 
+  // 提取末级目录名用于 Antigravity 面包屑展示（如 PicViewDemo / 01_aurora_peaks.jpg）
+  const folderName = doc?.dirPath
+    ? doc.dirPath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || ""
+    : "";
+
+  const isAg = theme === "antigravity";
+
   return (
     <header
       onMouseDown={handleDragMouseDown}
-      className="h-[38px] shrink-0 flex items-center justify-between px-3 select-none border-b z-30"
+      className="h-[38px] shrink-0 flex items-center justify-between px-3 select-none border-b z-30 relative"
       style={{
         background: "var(--bg-panel)",
         borderColor: "var(--border-subtle)",
       }}
     >
-      {/* 左侧品牌徽标与快捷打开 */}
-      <div className="flex items-center gap-2 min-w-0 shrink-0">
-        <div className="flex items-center gap-2 pr-1">
+      {/* 左侧品牌徽标、打开按钮与 Antigravity 面包屑路径 */}
+      <div className="flex items-center gap-2 min-w-0 max-w-[36%]">
+        <div className="flex items-center gap-2 shrink-0">
           <div
-            className="w-[22px] h-[22px] rounded-[7px] flex items-center justify-center shadow-sm"
-            style={{
-              background: "linear-gradient(135deg, #7c3aed 0%, #4f46e5 52%, #0891b2 100%)",
-            }}
+            className="w-[21px] h-[21px] rounded-[6px] flex items-center justify-center"
+            style={
+              isAg
+                ? {
+                    background: "rgba(255,255,255,0.08)",
+                    border: "1px solid rgba(255,255,255,0.14)",
+                    color: "#f4f4f6",
+                  }
+                : {
+                    background: "linear-gradient(135deg, #7c3aed 0%, #4f46e5 52%, #0891b2 100%)",
+                    color: "#ffffff",
+                  }
+            }
           >
-            <Aperture className="w-3.5 h-3.5 text-white" strokeWidth={2} aria-hidden="true" />
+            <Aperture className="w-3.5 h-3.5" strokeWidth={1.9} aria-hidden="true" />
           </div>
-          <span className="font-semibold tracking-tight text-[13px]">PicView</span>
+          <span className="font-semibold tracking-tight text-[12.5px]">PicView</span>
         </div>
 
         <button
           onClick={onOpenFile}
           title="打开图片 (Ctrl+O)"
           aria-label="打开图片"
-          className="h-7 px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-medium interactive-item"
+          className="h-6 px-2 rounded-md flex items-center gap-1 text-[11.5px] font-medium interactive-item shrink-0"
           style={{ color: "var(--text-secondary)" }}
         >
           <FolderOpen className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
           <span>打开</span>
         </button>
-      </div>
 
-      {/* 中间当前图像状态胶囊 */}
-      <div className="flex items-center gap-2 min-w-0 max-w-[52%] px-2">
-        {doc ? (
-          <>
+        {doc && (
+          <div className="hidden md:flex items-center gap-1.5 min-w-0 text-[12px] pl-1 border-l" style={{ borderColor: "var(--border-subtle)" }}>
+            {folderName && (
+              <>
+                <span className="truncate max-w-[110px]" style={{ color: "var(--text-muted)" }}>
+                  {folderName}
+                </span>
+                <span style={{ color: "var(--text-muted)", opacity: 0.6 }}>/</span>
+              </>
+            )}
             <span
-              className="truncate font-medium text-[12.5px]"
+              className="truncate font-medium"
               title={doc.path}
               style={{ color: "var(--text-primary)" }}
             >
@@ -126,37 +202,54 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             </span>
             {doc.isDirty && (
               <span
-                className="w-2 h-2 rounded-full shrink-0"
+                className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ background: "var(--warning)" }}
                 title="有未保存的编辑修改"
-                aria-label="文档有未保存修改"
               />
             )}
+          </div>
+        )}
+      </div>
+
+      {/* 中央 Antigravity 标志性深炭状态微药丸胶囊 */}
+      <div className="flex items-center justify-center min-w-0 px-2">
+        {doc ? (
+          <div className="ag-status-pill h-[26px] px-2.5 rounded-full flex items-center gap-2 text-[11.5px] max-w-full">
             <span
-              className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold uppercase tracking-wide shrink-0"
+              className="w-2 h-2 rounded-full shrink-0"
               style={{
-                background: "var(--bg-accent-soft)",
-                color: "var(--accent)",
+                background: doc.isDirty ? "var(--warning)" : "var(--success)",
+                boxShadow: doc.isDirty
+                  ? "0 0 8px rgba(251, 191, 36, 0.7)"
+                  : "0 0 8px rgba(52, 211, 153, 0.75)",
               }}
+              aria-hidden="true"
+            />
+            <span
+              className="md:hidden truncate max-w-[140px] font-medium"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {doc.fileName}
+            </span>
+            <span
+              className="font-mono font-semibold text-[10.5px] uppercase tracking-wider shrink-0"
+              style={{ color: "var(--accent)" }}
             >
               {doc.formatLabel}
             </span>
-            <span
-              className="hidden md:inline text-[11.5px] font-mono tabular-nums shrink-0"
-              style={{ color: "var(--text-secondary)" }}
-            >
+            <span className="text-[11px] font-mono tabular-nums shrink-0" style={{ color: "var(--text-secondary)" }}>
               {doc.width}×{doc.height}
             </span>
-            <span
-              className="hidden xl:inline text-[11.5px] tabular-nums shrink-0"
-              style={{ color: "var(--text-muted)" }}
-            >
+            <span className="hidden lg:inline text-[11px] tabular-nums shrink-0" style={{ color: "var(--text-muted)" }}>
               {formatBytes(doc.fileSize)}
             </span>
             {totalCount > 1 && (
               <span
-                className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md shrink-0 surface-card"
-                style={{ color: "var(--text-secondary)" }}
+                className="text-[10.5px] font-mono tabular-nums px-1.5 py-0.2 rounded-full shrink-0"
+                style={{
+                  background: "var(--bg-hover)",
+                  color: "var(--text-secondary)",
+                }}
               >
                 {currentIndex + 1}/{totalCount}
               </span>
@@ -165,20 +258,30 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               onClick={onResetZoom}
               title="点击切换适应窗口 / 100% 原始尺寸"
               aria-label={`当前缩放 ${Math.round(zoomPercent)}%，点击切换 100% 或适应窗口`}
-              className="text-[11px] font-mono font-medium tabular-nums px-2 py-0.5 rounded-md shrink-0 surface-card interactive-item"
+              className="text-[11px] font-mono font-semibold tabular-nums px-1.5 rounded-full interactive-item shrink-0"
               style={{ color: "var(--text-primary)" }}
             >
               {Math.round(zoomPercent)}%
             </button>
-          </>
+          </div>
         ) : (
-          <span className="text-xs truncate" style={{ color: "var(--text-muted)" }}>
-            拖入图片或文件夹 · 即刻进入沉浸暗房
-          </span>
+          <div className="ag-status-pill h-[25px] px-3 rounded-full flex items-center gap-2 text-[11px]">
+            <span
+              className="w-1.5 h-1.5 rounded-full"
+              style={{
+                background: "var(--success)",
+                boxShadow: "0 0 6px rgba(52, 211, 153, 0.7)",
+              }}
+              aria-hidden="true"
+            />
+            <span style={{ color: "var(--text-secondary)" }}>
+              拖入图片或文件夹 · Rust 低内存暗房引擎就绪
+            </span>
+          </div>
         )}
       </div>
 
-      {/* 右侧偏好工具组与原生风格窗口控制 */}
+      {/* 右侧极克制工具微按钮 + 皮肤切换菜单 + 原生风格窗口控制 */}
       <div className="flex items-center gap-0.5 shrink-0">
         <button
           onClick={onOpenWheelSettings}
@@ -188,12 +291,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           style={{ color: "var(--text-secondary)" }}
         >
           <Mouse className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} strokeWidth={1.75} aria-hidden="true" />
-          <span className="hidden lg:inline whitespace-nowrap">
+          <span className="hidden xl:inline whitespace-nowrap">
             {wheelBehavior === "navigate"
               ? "滚轮: 切图"
               : wheelBehavior === "zoom"
               ? "滚轮: 缩放"
-              : "滚轮设置"}
+              : "滚轮"}
           </span>
         </button>
 
@@ -206,11 +309,11 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         >
           <ShieldCheck
             className="w-3.5 h-3.5"
-            style={{ color: defaultAppRegistered ? "var(--success)" : "var(--brand)" }}
+            style={{ color: defaultAppRegistered ? "var(--success)" : "var(--text-secondary)" }}
             strokeWidth={1.75}
             aria-hidden="true"
           />
-          <span className="hidden sm:inline whitespace-nowrap">默认应用</span>
+          <span className="hidden xl:inline whitespace-nowrap">默认应用</span>
         </button>
 
         <button
@@ -223,19 +326,109 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <Keyboard className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
         </button>
 
-        <button
-          onClick={onToggleTheme}
-          title={theme === "dark" ? "切换浅色工作室主题" : "切换深色暗房主题"}
-          aria-label={theme === "dark" ? "切换浅色工作室主题" : "切换深色暗房主题"}
-          className="w-7 h-7 rounded-lg flex items-center justify-center interactive-item mr-1"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          {theme === "dark" ? (
-            <Sun className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
-          ) : (
-            <Moon className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+        {/* 三皮肤外观切换弹出菜单 */}
+        <div ref={menuRef} data-no-drag="true" className="relative mr-1">
+          <button
+            onClick={() => setSkinMenuOpen((v) => !v)}
+            title="切换外观皮肤（Antigravity 暗夜极光 / OLED 暗房 / 浅色工作室）"
+            aria-label="切换外观皮肤"
+            aria-expanded={skinMenuOpen}
+            className="w-7 h-7 rounded-lg flex items-center justify-center interactive-item"
+            style={{
+              color: skinMenuOpen ? "var(--text-primary)" : "var(--text-secondary)",
+              background: skinMenuOpen ? "var(--bg-active)" : undefined,
+            }}
+          >
+            <Palette className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+
+          {skinMenuOpen && (
+            <div
+              role="menu"
+              aria-label="选择外观皮肤"
+              className="absolute right-0 top-9 w-[264px] rounded-2xl glass-modal p-2 z-50 animate-modal-in space-y-1"
+            >
+              <div
+                className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
+                界面皮肤主题
+              </div>
+              {THEME_OPTIONS.map((opt) => {
+                const active = theme === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    role="menuitemradio"
+                    aria-checked={active}
+                    onClick={() => onSelectTheme(opt.id)}
+                    className={`w-full text-left px-2.5 py-2 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer ${
+                      !active ? "interactive-item" : ""
+                    }`}
+                    style={
+                      active
+                        ? {
+                            background: "var(--bg-active)",
+                            boxShadow: "inset 0 0 0 1px var(--border-accent)",
+                          }
+                        : undefined
+                    }
+                  >
+                    <div className="flex items-center -space-x-1 shrink-0">
+                      {opt.swatches.map((hex, i) => (
+                        <span
+                          key={i}
+                          className="w-3.5 h-3.5 rounded-full border border-white/25"
+                          style={{ background: hex }}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-semibold truncate">{opt.name}</div>
+                      <div className="text-[10px] truncate" style={{ color: "var(--text-muted)" }}>
+                        {opt.desc}
+                      </div>
+                    </div>
+                    {active && (
+                      <Check
+                        className="w-3.5 h-3.5 shrink-0"
+                        style={{ color: "var(--accent)" }}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+
+              {/* Antigravity 专属氛围微调项 */}
+              {theme === "antigravity" && (
+                <div
+                  className="mt-1 pt-2 px-2 pb-1 border-t space-y-1.5"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  <label className="flex items-center justify-between text-[11.5px] py-0.5 cursor-pointer select-none">
+                    <span style={{ color: "var(--text-secondary)" }}>边缘矩阵微暗纹</span>
+                    <input
+                      type="checkbox"
+                      checked={showMatrixBackdrop}
+                      onChange={onToggleMatrix}
+                      className="accent-emerald-400 rounded cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-[11.5px] py-0.5 cursor-pointer select-none">
+                    <span style={{ color: "var(--text-secondary)" }}>底部像素小精灵</span>
+                    <input
+                      type="checkbox"
+                      checked={showPixelPets}
+                      onChange={onTogglePixelPets}
+                      className="accent-emerald-400 rounded cursor-pointer"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
           )}
-        </button>
+        </div>
 
         <div className="w-px h-3.5 mx-0.5" style={{ background: "var(--border-subtle)" }} />
 

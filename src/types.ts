@@ -1,6 +1,7 @@
 /** PicView 前后端共享核心类型定义 */
 
-export type ThemeMode = "dark" | "light";
+/** 皮肤主题：Antigravity 暗夜极光（默认） / OLED 紫青暗房 / 浅色工作室 */
+export type ThemeMode = "antigravity" | "dark" | "light";
 
 /** 鼠标滚轮默认行为：缩放图片 或 切换上一张/下一张 */
 export type WheelBehavior = "zoom" | "navigate";

@@ -27,9 +27,9 @@ const FilmstripThumb = memo<ThumbCardProps>(({ item, isActive, onSelect }) => (
     }`}
     style={{
       background: "var(--bg-canvas)",
-      borderColor: isActive ? "var(--brand)" : "var(--border-subtle)",
+      borderColor: isActive ? "var(--accent)" : "var(--border-subtle)",
       boxShadow: isActive
-        ? "0 0 0 2px var(--brand), 0 6px 16px -4px rgba(124, 58, 237, 0.45)"
+        ? "0 0 0 1.5px var(--accent), 0 6px 18px -6px rgba(16, 185, 129, 0.45)"
         : "none",
     }}
   >

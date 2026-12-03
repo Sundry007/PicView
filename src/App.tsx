@@ -33,6 +33,8 @@ import { ShortcutsModal } from "./components/ShortcutsModal";
 
 const WHEEL_MODE_STORAGE_KEY = "picview.wheelMode";
 const THEME_STORAGE_KEY = "picview.theme";
+const AG_MATRIX_STORAGE_KEY = "picview.agMatrix";
+const AG_PETS_STORAGE_KEY = "picview.agPets";
 
 function loadSavedWheelBehavior(): WheelBehavior | null {
   try {
@@ -47,11 +49,22 @@ function loadSavedWheelBehavior(): WheelBehavior | null {
 function loadSavedTheme(): ThemeMode {
   try {
     const val = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (val === "light" || val === "dark") return val;
+    if (val === "antigravity" || val === "light" || val === "dark") return val;
   } catch {
     // 忽略存储不可用情况
   }
-  return "dark";
+  return "antigravity";
+}
+
+function loadSavedBool(key: string, fallback: boolean): boolean {
+  try {
+    const val = window.localStorage.getItem(key);
+    if (val === "true") return true;
+    if (val === "false") return false;
+  } catch {
+    // 忽略存储异常
+  }
+  return fallback;
 }
 
 const IMAGE_FILTER_EXTS = [
@@ -116,6 +129,12 @@ function fitCropToAspect(
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(loadSavedTheme);
+  const [showMatrixBackdrop, setShowMatrixBackdrop] = useState<boolean>(() =>
+    loadSavedBool(AG_MATRIX_STORAGE_KEY, true)
+  );
+  const [showPixelPets, setShowPixelPets] = useState<boolean>(() =>
+    loadSavedBool(AG_PETS_STORAGE_KEY, true)
+  );
   const [doc, setDoc] = useState<ImageDocument | null>(null);
   const [items, setItems] = useState<FolderItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
@@ -162,22 +181,33 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
 
-  // 应用并持久化亮暗双主题
+  // 应用并持久化三套皮肤主题（Antigravity 暗夜极光 / OLED 暗房 / 浅色工作室）
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === "light") {
-      root.classList.add("light");
-      root.classList.remove("dark");
-    } else {
-      root.classList.add("dark");
-      root.classList.remove("light");
-    }
+    root.classList.remove("antigravity", "dark", "light");
+    root.classList.add(theme);
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
     } catch {
       // 忽略存储异常
     }
   }, [theme]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(AG_MATRIX_STORAGE_KEY, String(showMatrixBackdrop));
+    } catch {
+      // 忽略
+    }
+  }, [showMatrixBackdrop]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(AG_PETS_STORAGE_KEY, String(showPixelPets));
+    } catch {
+      // 忽略
+    }
+  }, [showPixelPets]);
 
   const fitImageToViewport = useCallback((imgW: number, imgH: number, triggerHud = false) => {
     const el = stageContainerRef.current;
@@ -815,7 +845,7 @@ export default function App() {
       className="w-screen h-screen flex flex-col overflow-hidden relative"
       style={{ background: "var(--bg-canvas)", color: "var(--text-primary)" }}
     >
-      {/* 自定义 38px 极简光学标题栏 */}
+      {/* 自定义 38px Antigravity 风格光学标题栏 */}
       {!isFullscreen && (
         <TitleBar
           doc={doc}
@@ -823,9 +853,13 @@ export default function App() {
           totalCount={items.length}
           zoomPercent={zoom * 100}
           theme={theme}
+          showMatrixBackdrop={showMatrixBackdrop}
+          showPixelPets={showPixelPets}
           defaultAppRegistered={defaultAppStatus?.registered ?? false}
           wheelBehavior={wheelBehavior}
-          onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+          onSelectTheme={setTheme}
+          onToggleMatrix={() => setShowMatrixBackdrop((v) => !v)}
+          onTogglePixelPets={() => setShowPixelPets((v) => !v)}
           onOpenFile={handleOpenFileDialog}
           onOpenDefaultApp={handleOpenDefaultAppModal}
           onOpenWheelSettings={handleOpenWheelSettings}
@@ -839,6 +873,8 @@ export default function App() {
         <div ref={stageContainerRef} className="flex-1 flex flex-col min-w-0 relative">
           {!doc ? (
             <WelcomeDropzone
+              theme={theme}
+              showMatrixBackdrop={showMatrixBackdrop}
               isDraggingFile={isDraggingFile}
               defaultAppRegistered={defaultAppStatus?.registered ?? false}
               onOpenFile={handleOpenFileDialog}
@@ -875,11 +911,14 @@ export default function App() {
                 wheelBehavior={wheelBehavior}
                 onFirstWheel={handleFirstWheel}
                 zoomHudTick={zoomHudTick}
+                showMatrixBackdrop={showMatrixBackdrop}
               />
 
               {/* 底部悬浮光学玻璃工具 Dock */}
               <FloatingDock
                 doc={doc}
+                theme={theme}
+                showPixelPets={showPixelPets}
                 activeTab={activeTab}
                 showFilmstrip={showFilmstrip}
                 isFullscreen={isFullscreen}

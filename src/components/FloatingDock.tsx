@@ -18,10 +18,12 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { ImageDocument, PanelTab } from "../types";
+import type { ImageDocument, PanelTab, ThemeMode } from "../types";
 
 interface FloatingDockProps {
   doc: ImageDocument;
+  theme: ThemeMode;
+  showPixelPets: boolean;
   activeTab: PanelTab;
   showFilmstrip: boolean;
   isFullscreen: boolean;
@@ -50,6 +52,39 @@ interface DockButtonProps {
   onClick: () => void;
 }
 
+/** 复刻 Antigravity 悬浮框右上缘的双色极简 8-bit 像素小精灵（纯矢量零性能损耗） */
+const PixelPetsBadge: React.FC = () => (
+  <div
+    aria-hidden="true"
+    className="pointer-events-auto absolute -top-[14px] right-5 flex items-end gap-2 select-none"
+    title="PicView 像素守护小精灵（可在右上角皮肤菜单开关）"
+  >
+    {/* 暖橘色小精灵 */}
+    <svg width="20" height="15" viewBox="0 0 10 8" className="pixel-pet-hover drop-shadow-[0_2px_6px_rgba(251,146,60,0.4)]">
+      <rect x="1" y="1" width="8" height="5" fill="#d97757" />
+      <rect x="0" y="2" width="1" height="3" fill="#d97757" />
+      <rect x="9" y="2" width="1" height="3" fill="#d97757" />
+      <rect x="2" y="6" width="1" height="2" fill="#d97757" />
+      <rect x="4" y="6" width="1" height="2" fill="#d97757" />
+      <rect x="7" y="6" width="1" height="2" fill="#d97757" />
+      <rect x="2" y="2" width="1" height="1" fill="#18181b" />
+      <rect x="7" y="2" width="1" height="1" fill="#18181b" />
+    </svg>
+    {/* 薰衣草紫小精灵 */}
+    <svg width="20" height="15" viewBox="0 0 10 8" className="pixel-pet-hover drop-shadow-[0_2px_6px_rgba(167,139,250,0.45)]">
+      <rect x="1" y="1" width="8" height="5" fill="#9b87f5" />
+      <rect x="2" y="0" width="1" height="1" fill="#9b87f5" />
+      <rect x="7" y="0" width="1" height="1" fill="#9b87f5" />
+      <rect x="0" y="2" width="1" height="3" fill="#9b87f5" />
+      <rect x="9" y="2" width="1" height="3" fill="#9b87f5" />
+      <rect x="2" y="6" width="1" height="2" fill="#9b87f5" />
+      <rect x="7" y="6" width="1" height="2" fill="#9b87f5" />
+      <rect x="3" y="2" width="1" height="1" fill="#18181b" />
+      <rect x="6" y="2" width="1" height="1" fill="#18181b" />
+    </svg>
+  </div>
+);
+
 const DockButton: React.FC<DockButtonProps> = ({
   icon: Icon,
   title,
@@ -65,7 +100,7 @@ const DockButton: React.FC<DockButtonProps> = ({
     title={title}
     aria-label={title}
     aria-pressed={active}
-    className={`h-8 shrink-0 rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
+    className={`h-8 shrink-0 rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-32 disabled:cursor-not-allowed ${
       label ? "px-2.5" : "w-8"
     } ${!active ? "interactive-item" : ""}`}
     style={
@@ -96,10 +131,12 @@ const Divider = () => (
 
 /**
  * 底部悬浮光学玻璃分段 Dock 工具栏
- * 单行防挤压设计、双主题语义状态对齐、完整 ARIA 选中态播报
+ * Antigravity 皮肤下呈现标志性深炭圆角浮框 + 右上缘双色像素小精灵（可随时关闭）
  */
 export const FloatingDock: React.FC<FloatingDockProps> = ({
   doc,
+  theme,
+  showPixelPets,
   activeTab,
   showFilmstrip,
   isFullscreen,
@@ -124,116 +161,115 @@ export const FloatingDock: React.FC<FloatingDockProps> = ({
   return (
     <nav
       aria-label="主图像操作工具栏"
-      className="pointer-events-none absolute bottom-3.5 left-1/2 -translate-x-1/2 z-30 max-w-[96vw]"
+      className="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[96vw]"
     >
-      <div className="pointer-events-auto glass-surface rounded-2xl px-2.5 py-1.5 flex flex-nowrap items-center gap-0.5 overflow-x-auto overflow-y-hidden">
-        {/* 视图缩放 */}
-        <DockButton icon={ZoomOut} title="缩小 (-)" onClick={onZoomOut} />
-        <DockButton icon={ZoomIn} title="放大 (+)" onClick={onZoomIn} />
-        <DockButton icon={Maximize} title="适应窗口 (0)" onClick={onFitWindow} />
+      <div className="relative">
+        {theme === "antigravity" && showPixelPets && <PixelPetsBadge />}
 
-        <Divider />
+        <div className="pointer-events-auto glass-surface rounded-2xl px-2.5 py-1.5 flex flex-nowrap items-center gap-0.5 overflow-x-auto overflow-y-hidden">
+          <DockButton icon={ZoomOut} title="缩小 (-)" onClick={onZoomOut} />
+          <DockButton icon={ZoomIn} title="放大 (+)" onClick={onZoomIn} />
+          <DockButton icon={Maximize} title="适应窗口 (0)" onClick={onFitWindow} />
 
-        {/* 高频一键旋转与镜像翻转 */}
-        <DockButton icon={RotateCcw} title="逆时针旋转 90° (L)" onClick={onRotateLeft} />
-        <DockButton icon={RotateCw} title="顺时针旋转 90° (R)" onClick={onRotateRight} />
-        <DockButton icon={FlipHorizontal2} title="水平镜像翻转 (H)" onClick={onFlipH} />
-        <DockButton icon={FlipVertical2} title="垂直镜像翻转 (V)" onClick={onFlipV} />
+          <Divider />
 
-        <Divider />
+          <DockButton icon={RotateCcw} title="逆时针旋转 90° (L)" onClick={onRotateLeft} />
+          <DockButton icon={RotateCw} title="顺时针旋转 90° (R)" onClick={onRotateRight} />
+          <DockButton icon={FlipHorizontal2} title="水平镜像翻转 (H)" onClick={onFlipH} />
+          <DockButton icon={FlipVertical2} title="垂直镜像翻转 (V)" onClick={onFlipV} />
 
-        {/* 配套 P 图功能入口 */}
-        <DockButton
-          icon={Crop}
-          label="裁剪旋转"
-          title="裁剪与自由角度校准 (C)"
-          active={activeTab === "crop"}
-          onClick={() => toggleTab("crop")}
-        />
-        <DockButton
-          icon={Scaling}
-          label="尺寸"
-          title="调整图像尺寸"
-          active={activeTab === "resize"}
-          onClick={() => toggleTab("resize")}
-        />
-        <DockButton
-          icon={Sparkles}
-          label="变高清"
-          title="极速清晰化 / AI 超分辨率 (U)"
-          active={activeTab === "enhance"}
-          highlight
-          onClick={() => toggleTab("enhance")}
-        />
-        <DockButton
-          icon={Download}
-          label="导出"
-          title="格式转换与压缩保存 (Ctrl+S)"
-          active={activeTab === "export"}
-          onClick={() => toggleTab("export")}
-        />
+          <Divider />
 
-        <Divider />
-
-        {/* 编辑历史 */}
-        <DockButton
-          icon={Undo2}
-          title="撤销 (Ctrl+Z)"
-          disabled={!doc.canUndo}
-          onClick={onUndo}
-        />
-        <DockButton
-          icon={Redo2}
-          title="重做 (Ctrl+Y)"
-          disabled={!doc.canRedo}
-          onClick={onRedo}
-        />
-        {doc.isDirty && (
           <DockButton
-            icon={RotateCcwSquare}
-            title="放弃全部修改并恢复原图"
-            onClick={onResetOriginal}
+            icon={Crop}
+            label="裁剪旋转"
+            title="裁剪与自由角度校准 (C)"
+            active={activeTab === "crop"}
+            onClick={() => toggleTab("crop")}
           />
-        )}
+          <DockButton
+            icon={Scaling}
+            label="尺寸"
+            title="调整图像尺寸"
+            active={activeTab === "resize"}
+            onClick={() => toggleTab("resize")}
+          />
+          <DockButton
+            icon={Sparkles}
+            label="变高清"
+            title="极速清晰化 / AI 超分辨率 (U)"
+            active={activeTab === "enhance"}
+            highlight
+            onClick={() => toggleTab("enhance")}
+          />
+          <DockButton
+            icon={Download}
+            label="导出"
+            title="格式转换与压缩保存 (Ctrl+S)"
+            active={activeTab === "export"}
+            onClick={() => toggleTab("export")}
+          />
 
-        <Divider />
+          <Divider />
 
-        {/* 辅助视图 */}
-        <DockButton
-          icon={Film}
-          title="显示/隐藏底部缩略图胶片带 (T)"
-          active={showFilmstrip}
-          onClick={onToggleFilmstrip}
-        />
-        <DockButton
-          icon={Info}
-          title="图像属性与 EXIF 信息 (I)"
-          active={activeTab === "info"}
-          onClick={() => toggleTab("info")}
-        />
-        <button
-          onClick={onToggleFullscreen}
-          title="全屏沉浸模式 (F11)"
-          aria-label={isFullscreen ? "退出全屏" : "进入全屏"}
-          aria-pressed={isFullscreen}
-          className="h-8 px-2.5 shrink-0 whitespace-nowrap rounded-xl text-[11.5px] font-medium flex items-center gap-1 interactive-item"
-          style={
-            isFullscreen
-              ? {
-                  background: "var(--bg-active)",
-                  color: "var(--brand)",
-                  boxShadow: "inset 0 0 0 1px var(--border-accent)",
-                }
-              : { color: "var(--text-secondary)" }
-          }
-        >
-          {isFullscreen ? (
-            <Minimize className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          ) : (
-            <Maximize className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          <DockButton
+            icon={Undo2}
+            title="撤销 (Ctrl+Z)"
+            disabled={!doc.canUndo}
+            onClick={onUndo}
+          />
+          <DockButton
+            icon={Redo2}
+            title="重做 (Ctrl+Y)"
+            disabled={!doc.canRedo}
+            onClick={onRedo}
+          />
+          {doc.isDirty && (
+            <DockButton
+              icon={RotateCcwSquare}
+              title="放弃全部修改并恢复原图"
+              onClick={onResetOriginal}
+            />
           )}
-          <span>{isFullscreen ? "退出" : "全屏"}</span>
-        </button>
+
+          <Divider />
+
+          <DockButton
+            icon={Film}
+            title="显示/隐藏底部缩略图胶片带 (T)"
+            active={showFilmstrip}
+            onClick={onToggleFilmstrip}
+          />
+          <DockButton
+            icon={Info}
+            title="图像属性与 EXIF 信息 (I)"
+            active={activeTab === "info"}
+            onClick={() => toggleTab("info")}
+          />
+          <button
+            onClick={onToggleFullscreen}
+            title="全屏沉浸模式 (F11)"
+            aria-label={isFullscreen ? "退出全屏" : "进入全屏"}
+            aria-pressed={isFullscreen}
+            className="h-8 px-2.5 shrink-0 whitespace-nowrap rounded-xl text-[11.5px] font-medium flex items-center gap-1 interactive-item"
+            style={
+              isFullscreen
+                ? {
+                    background: "var(--bg-active)",
+                    color: "var(--brand)",
+                    boxShadow: "inset 0 0 0 1px var(--border-accent)",
+                  }
+                : { color: "var(--text-secondary)" }
+            }
+          >
+            {isFullscreen ? (
+              <Minimize className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <Maximize className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            )}
+            <span>{isFullscreen ? "退出" : "全屏"}</span>
+          </button>
+        </div>
       </div>
     </nav>
   );

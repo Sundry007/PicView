@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "PicView",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "identifier": "com.picview.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -24,7 +24,7 @@
         "resizable": true,
         "visible": true,
         "dragDropEnabled": true,
-        "backgroundColor": "#0d0e12",
+        "backgroundColor": "#07080a",
         "additionalBrowserArgs": "--disable-extensions --disable-background-networking --disable-sync --disable-component-update --renderer-process-limit=1 --js-flags=--max-old-space-size=128"
       }
     ],

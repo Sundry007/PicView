@@ -10,7 +10,7 @@
 
 <p>
   <a href="https://github.com/Sundry007/PicView/releases/latest">
-    <img src="https://img.shields.io/badge/Release-v1.1.0-7c3aed?style=flat-square&logo=github" alt="Release v1.1.0" />
+    <img src="https://img.shields.io/badge/Release-v1.2.0-10b981?style=flat-square&logo=github" alt="Release v1.2.0" />
   </a>
   <img src="https://img.shields.io/badge/Rust-1.85+-f97316?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
   <img src="https://img.shields.io/badge/Tauri-2.x-24c8db?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2" />
@@ -43,7 +43,7 @@
 | 维度 | 特性说明 |
 | :--- | :--- |
 | ⚡ **极致轻量与低内存** | 核心二进制仅 **~12.6 MB**，前端压缩包仅 **~105 KB**；通过自定义异步二进制流 `picview://` 彻底消除 Base64 内存膨胀，常规浏览零解码直通传输，Rust 主进程私有内存仅 **~10 MB**。 |
-| 🎨 **现代暗房极简美学** | 遵循专属设计系统（**Editor Violet × Filter Cyan**），38px 光学玻璃无边框标题栏、OLED 深邃暗房 & 独立调校浅色工作室双主题（对比度严格 ≥ 4.5:1）、中央缩放 HUD、透明通道棋盘格、分段悬浮 Dock、快捷键速查面板 (`?`) 及完整 WCAG 2.2 键盘焦点与减动效适配。 |
+| 🎨 **Antigravity 极光皮肤与三套主题** | 内置 **Antigravity 暗夜极光**（纯中性炭黑 × 边缘极客矩阵微暗纹 × 底部三色极光地平线 × 面包屑与脉动绿点状态药丸 × 可选双色像素小精灵）、**OLED 紫青暗房** 与 **浅色工作室** 三套高颜值皮肤一键切换；配备中央缩放 HUD、快捷键速查面板 (`?`) 与 WCAG 2.2 键盘无障碍适配。 |
 | 🖼️ **18+ 种格式原生支持** | 全面支持 **JPG / JPEG、PNG、WebP（含动图）、AVIF、GIF、SVG（无损矢量缩放）、PSD（合成图解码）、TIFF、BMP、ICO、TGA、QOI、HDR、EXR、PNM**；自动解析 EXIF 方向回正、拍摄参数与 **64 档 RGB/亮度直方图**。 |
 | ✨ **双引擎「图片变高清」** | **① 本地 AI 超分（Vulkan GPU）**：集成 **Real-ESRGAN ncnn-vulkan**，直连本机 NVIDIA / AMD / Intel 显卡实现 2x/4x 真实纹理重建（通用照片 / 动漫插画 / 极速轻清 3 套模型）；<br>**② 极速清晰化（纯 Rust SIMD）**：Lanczos3 放大 + 边缘保持双边降噪 + 自适应防白边 USM 锐化 + 微观通透度重建；<br>配备 **沉浸式左右分屏对比拉杆（Before / After）**，支持放大细看再决定应用。 |
 | ✂️ **配套基础 P 图工作台** | **旋转翻转**：一键 90° 旋转、水平/垂直镜像、`-45° ~ +45°` 高精度 Catmull-Rom 双三次自由校准（带参考网格与自动裁黑边）；<br>**精准裁剪**：画布 8 向交互拖拽裁剪框、三分构图线、10 种常用比例锁定与像素精调；<br>**SIMD 缩放**：Lanczos3 / Catmull-Rom / Mitchell / Nearest 4 种高质量滤镜；<br>**格式转换**：支持导出 JPG / PNG / WebP / AVIF / TIFF / BMP / ICO，质量滑块 **实时估算导出体积与压缩率**。 |
@@ -88,12 +88,21 @@
   </tr>
   <tr>
     <td width="50%" align="center">
+      <img src="docs/screenshots/skin-menu.png" alt="三套精品皮肤一键切换" width="100%" />
+      <br />
+      <strong>Antigravity 暗夜极光 & 三套皮肤切换</strong>
+      <br />
+      <sub>极客炭黑 · 三色极光地平线 · 矩阵微暗纹与像素小精灵可按需开关</sub>
+    </td>
+    <td width="50%" align="center">
       <img src="docs/screenshots/light-studio.png" alt="浅色工作室主题实机预览" width="100%" />
       <br />
-      <strong>浅色工作室主题（双主题独立调校）</strong>
+      <strong>浅色工作室主题（日间独立调校）</strong>
       <br />
-      <sub>柔和低眩光灰白画布 · 对比度严格 ≥ 4.5:1 · 亮暗偏好自动记住</sub>
+      <sub>柔和低眩光灰白画布 · 对比度严格 ≥ 4.5:1 · 皮肤偏好自动记住</sub>
     </td>
+  </tr>
+  <tr>
     <td width="50%" align="center">
       <img src="docs/screenshots/shortcuts-modal.png" alt="快捷键速查面板" width="100%" />
       <br />
@@ -101,19 +110,10 @@
       <br />
       <sub>按 ? 随时呼出 · WCAG 2.2 可见焦点环 · 自动尊重系统减动效</sub>
     </td>
-  </tr>
-  <tr>
     <td width="50%" align="center">
-      <img src="docs/screenshots/wheel-guide.png" alt="首次鼠标滚轮引导" width="100%" />
+      <img src="docs/screenshots/welcome.png" alt="Antigravity 极光欢迎页" width="100%" />
       <br />
-      <strong>首次鼠标滚轮偏好贴心引导</strong>
-      <br />
-      <sub>按个人习惯自选「缩放」或「切图」· 标题栏随时切换</sub>
-    </td>
-    <td width="50%" align="center">
-      <img src="docs/screenshots/welcome.png" alt="现代暗房欢迎页与默认应用" width="100%" />
-      <br />
-      <strong>Swiss Bento 欢迎页与默认应用集成</strong>
+      <strong>Antigravity 暗夜极光欢迎页与默认应用</strong>
       <br />
       <sub>拖入图片/文件夹即刻预览 · 一键注册 18 种默认关联格式</sub>
     </td>
@@ -126,7 +126,7 @@
 
 前往 [**GitHub Releases**](https://github.com/Sundry007/PicView/releases/latest) 下载最新版本：
 
-1. **标准简体中文安装版（推荐）**：`PicView-Setup-1.1.0-x64.exe`
+1. **标准简体中文安装版（推荐）**：`PicView-Setup-1.2.0-x64.exe`
    - 已完整内置 `picview.exe`、`WebView2Loader.dll` 与本地 **Real-ESRGAN Vulkan GPU 引擎及 5 套精选 AI 模型**，开箱即用。
    - 默认支持当前用户免管理员权限安装（也支持切换为所有用户安装）。
    - 安装过程自动勾选注册 18 种图片格式关联，安装完成可直接跳转 Windows **「设置 → 默认应用 → PicView」** 设为默认看图软件；标准卸载自动清理全部注册表项，零残留。

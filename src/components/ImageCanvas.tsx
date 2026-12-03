@@ -28,6 +28,8 @@ interface ImageCanvasProps {
   onFirstWheel: () => void;
   /** 缩放 HUD 提示版本号（由缩放动作递增触发柔和浮现） */
   zoomHudTick: number;
+  /** 是否显示 Antigravity 边缘数字矩阵暗纹 */
+  showMatrixBackdrop: boolean;
 }
 
 type DragHandle = "move" | "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
@@ -85,6 +87,7 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
   wheelBehavior,
   onFirstWheel,
   zoomHudTick,
+  showMatrixBackdrop,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const lastWheelNavRef = useRef<number>(0);
@@ -347,9 +350,16 @@ export const ImageCanvas: React.FC<ImageCanvasProps> = ({
       }`}
       style={{ background: "var(--bg-canvas)" }}
     >
+      {/* Antigravity 极客边缘数字矩阵微暗纹（中心图像区完全纯净无干扰）与底部三色极光地平线辉光 */}
+      <div
+        aria-hidden="true"
+        className={`ag-matrix-backdrop ${showMatrixBackdrop ? "is-enabled" : ""}`}
+      />
+      <div aria-hidden="true" className="ag-aurora-horizon" />
+
       {/* 主图像渲染舞台（GPU 合成层） */}
       <div
-        className="relative will-change-transform"
+        className="relative z-10 will-change-transform"
         style={{
           width: `${displayW}px`,
           height: `${displayH}px`,
